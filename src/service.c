@@ -12,47 +12,20 @@ static char **service_argv = NULL;
 
 int service_register(int argc, char *argv[])
 {
-    int i, ret;
-    SERVICE_TABLE_ENTRY ServiceTable[] = {
-        {SERVICE_NAME, (LPSERVICE_MAIN_FUNCTION)service_main},
+    SERVICE_TABLE_ENTRYA table[] = {
+        {SERVICE_NAME, service_main},
         {NULL, NULL}
     };
-    /*
-     * Save argc & argv as service_main is called with different
-     * arguments, which are passed from "start" command, not
-     * from the program command line.
-     * We don't need this behaviour.
-     *
-     * Note that if StartServiceCtrlDispatcher() succeedes
-     * it does not return until the service is stopped,
-     * so we should copy all arguments first and then
-     * handle the failure.
-     */
-    // Save command line arguments to use them later in service_main
-    if (!service_argc && !service_argv) {
-        service_argc = argc;
-        service_argv = calloc((size_t)(argc + 1), sizeof(void*));
-        for (i = 0; i < argc; i++) {
-            service_argv[i] = strdup(argv[i]);
-        }
-    }
 
-    // Start the service control dispatcher
-    ret = StartServiceCtrlDispatcher(ServiceTable);
-
-    // Clean up allocated memory if service registration failed or service stopped
-    if (service_argc && service_argv) {
-        for (i = 0; i < service_argc; i++) {
-            free(service_argv[i]);
-        }
-        free(service_argv);
-    }
-
-    return ret;
+    // The dispatcher blocks the original main, so its argv stays alive.
+    // ServiceMain receives a different argument list from the SCM.
+    service_argc = argc;
+    service_argv = argv;
+    return StartServiceCtrlDispatcherA(table);
 }
 
-void service_main(int argc __attribute__((unused)),
-                  char *argv[] __attribute__((unused)))
+void WINAPI service_main(DWORD argc __attribute__((unused)),
+                         LPSTR *argv __attribute__((unused)))
 {
     // Initialize service status structure
     ServiceStatus.dwServiceType = SERVICE_WIN32_OWN_PROCESS; 
@@ -60,13 +33,13 @@ void service_main(int argc __attribute__((unused)),
     ServiceStatus.dwControlsAccepted = SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN;
     ServiceStatus.dwWin32ExitCode = 0;
     ServiceStatus.dwServiceSpecificExitCode = 0;
-    ServiceStatus.dwCheckPoint = 1;
+    ServiceStatus.dwCheckPoint = 0;
     ServiceStatus.dwWaitHint = 0;
 
     // Register the service control handler function
-    hStatus = RegisterServiceCtrlHandler(
+    hStatus = RegisterServiceCtrlHandlerA(
         SERVICE_NAME,
-        (LPHANDLER_FUNCTION)service_controlhandler);
+        service_controlhandler);
     if (hStatus == (SERVICE_STATUS_HANDLE)0)
     {
         // Registering Control Handler failed
@@ -84,7 +57,7 @@ void service_main(int argc __attribute__((unused)),
 }
 
 // Control handler function
-void service_controlhandler(DWORD request)
+void WINAPI service_controlhandler(DWORD request)
 {
     switch(request)
     {

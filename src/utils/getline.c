@@ -30,6 +30,8 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "getline.h"
@@ -41,47 +43,44 @@
 ssize_t
 getdelim(char **buf, size_t *bufsiz, int delimiter, FILE *fp)
 {
-    char *ptr, *eptr;
+    size_t used = 0;
+    if (*buf == NULL)
+        *bufsiz = 0;
 
-    // Initialize buffer if needed
-    if (*buf == NULL || *bufsiz == 0) {
-        *bufsiz = BUFSIZ;
-        if ((*buf = malloc(*bufsiz)) == NULL)
-            return -1;
-    }
-
-    for (ptr = *buf, eptr = *buf + *bufsiz;;) {
+    for (;;) {
         int c = fgetc(fp);
-        if (c == -1) {
-            if (feof(fp)) {
-                // End of file but data was read
-                ssize_t diff = (ssize_t)(ptr - *buf);
-                if (diff != 0) {
-                    *ptr = '\0';
-                    return diff;
-                }
-            }
-            return -1; // Error or no data read at EOF
-        }
-        *ptr++ = c;
-        if (c == delimiter) {
-            // Found delimiter, terminate string and return
-            *ptr = '\0';
-            return ptr - *buf;
-        }
-        // Resize buffer if needed
-        if (ptr + 2 >= eptr) {
-            char *nbuf;
-            size_t nbufsiz = *bufsiz * 2;
-            ssize_t d = ptr - *buf;
-            if ((nbuf = realloc(*buf, nbufsiz)) == NULL)
+        if (c == EOF) {
+            if (ferror(fp) || used == 0)
                 return -1;
-            *buf = nbuf;
-            *bufsiz = nbufsiz;
-            eptr = nbuf + nbufsiz;
-            ptr = nbuf + d;
+            break;
         }
+
+        // Reserve space for both the next byte and the terminating NUL.
+        if (used == (size_t)INTPTR_MAX) {
+            errno = EOVERFLOW;
+            return -1;
+        }
+        if (*bufsiz - used < 2) {
+            size_t capacity = *bufsiz ? *bufsiz : BUFSIZ;
+            while (capacity < used + 2) {
+                if (capacity > SIZE_MAX / 2) {
+                    errno = EOVERFLOW;
+                    return -1;
+                }
+                capacity *= 2;
+            }
+            char *next = realloc(*buf, capacity);
+            if (!next)
+                return -1;
+            *buf = next;
+            *bufsiz = capacity;
+        }
+        (*buf)[used++] = (char)c;
+        if (c == (unsigned char)delimiter)
+            break;
     }
+    (*buf)[used] = '\0';
+    return (ssize_t)used;
 }
 
 #endif

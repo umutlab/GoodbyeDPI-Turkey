@@ -328,17 +328,13 @@ static HANDLE init(char *filter, UINT64 flags) {
                   FORMAT_MESSAGE_IGNORE_INSERTS,
                   NULL, errorcode, MAKELANGID(LANG_ENGLISH, SUBLANG_DEFAULT),
                   (LPTSTR)&errormessage, 0, NULL);
-    printf("Error opening filter: %d %s\n", errorcode, errormessage);
+    printf("Error opening filter: %lu %s\n", errorcode, errormessage ? errormessage : "Unknown error");
     LocalFree(errormessage);
     if (errorcode == 2)
         printf("The driver files WinDivert32.sys or WinDivert64.sys were not found.\n");
     else if (errorcode == 654)
         printf("An incompatible version of the WinDivert driver is currently loaded.\n"
-               "Please unload it with the following commands ran as administrator:\n\n"
-               "sc stop windivert\n"
-               "sc delete windivert\n"
-               "sc stop windivert14\n"
-               "sc delete windivert14\n");
+               "Other applications may use this driver. Do not delete shared services.\n");
     else if (errorcode == 1275)
         printf("This error occurs for various reasons, including:\n"
                "the WinDivert driver is blocked by security software; or\n"
@@ -348,15 +344,7 @@ static HANDLE init(char *filter, UINT64 flags) {
                "Enable Base Filtering Engine service.\n");
     else if (errorcode == 577)
         printf("Could not load driver due to invalid digital signature.\n"
-               "Windows Server 2016 systems must have secure boot disabled to be \n"
-               "able to load WinDivert driver.\n"
-               "Windows 7 systems must be up-to-date or at least have KB3033929 installed.\n"
-               "https://www.microsoft.com/en-us/download/details.aspx?id=46078\n\n"
-               "WARNING! If you see this error on Windows 7, it means your system is horribly "
-               "outdated and SHOULD NOT BE USED TO ACCESS THE INTERNET!\n"
-               "Most probably, you don't have security patches installed and anyone in you LAN or "
-               "public Wi-Fi network can get full access to your computer (MS17-010 and others).\n"
-               "You should install updates IMMEDIATELY.\n");
+               "Keep Secure Boot enabled and verify the driver signature and source.\n");
     return NULL;
 }
 

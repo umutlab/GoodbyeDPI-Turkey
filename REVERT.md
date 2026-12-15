@@ -5,13 +5,13 @@ Hem forumlarda hem de diğer platformlarda sıkça sorulduğu için ve bununla b
 
 ### GoodbyeDPI-Turkey Ayarlarımı Değiştirir Mi ?​
 
-GoodbyeDPI ya da GoodbyeDPI-Turkey sisteminizde **hiçbir kalıcı değişiklik yapmaz**. Bu, eğer batch şeklinde kullanıyorsanız pencereyi kapattığınızda, eğer hizmet olarak kullanıyorsanız hizmeti kaldırdığınızda GoodbyeDPI ile sisteminiz arasında hiçbir ilişki kalmayacağı anlamına gelir. Eğer hizmeti doğru şekilde kaldırdıysanız ve dosyaları tamamen sildiyseniz sisteminizde meydana gelecek herhangi bir sorun ya da karşılaştığınız herhangi bir hata GoodbyeDPI-Turkey ile alakasız olup başka sebeplerden kaynaklanıyor demektir.  
+Hizmet kurulumu Windows sistemine otomatik başlayan bir hizmet ekler. Hizmeti kaldırmak elle yaptığınız DNS ayarlarını geri almaz.
   
 
 ### GoodbyeDPI-Turkey'i ve Dosyaları Tamamen Silmek​
 
-*   Eğer **batch olarak kullanım** sağlıyorsanız (İsimleri **turkey\_\*\*\*** ile başlayan komut dosyaları ile tek seferlik kullanıyorsanız) batch penceresini (Siyah arka planlı içinde yazılar bulunan pencere) kapattıktan sonra .zip dosyasını ayıkladığınız klasörü tamamen silebilirsiniz.
-*   Eğer **hizmet kurarak kullanım** sağlıyorsanız ya da daha önce hizmet kurduysanız (İsimleri **service\_\*\*\*** ile başlayan komut dosyaları ile ilgili hizmetin kurulumunu sağladıysanız) öncelikle .zip dosyasının içeriğini ayıkladığınız klasörde bulunan **service\_remove.cmd** dosyasını sağ tıklayıp yönetici olarak çalıştırdıktan sonra açılan pencerede herhangi bir tuşa basarak hizmeti bilgisayarınızdan kaldırmış olursunuz. Bu işlemden sonra .zip dosyasını ayıkladığınız klasördeki dosyaların tamamını silebilirsiniz.
+* Hizmet kurmadan çalıştırdıysanız komut penceresini kapatın. Ardından uygulamanın klasörünü silebilirsiniz.
+* Hizmet kurduysanız bu sürümün `windows/service_remove.cmd` dosyasını yönetici olarak çalıştırın. Hata kodu gösterilirse klasörü silmeyin. Silinmek üzere işaretlenen hizmet durduğunda ve açık hizmet pencereleri kapandığında kaldırma tamamlanır. Gerekirse bilgisayarı yeniden başlatın. Betik WinDivert ve WinDivert14 hizmetlerine dokunmaz.
 
 ### ​
 
