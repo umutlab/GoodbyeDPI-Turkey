@@ -16,7 +16,14 @@
 set -euo pipefail
 
 BYEDPI_REPO="${BYEDPI_REPO:-https://github.com/hufrea/byedpi.git}"
-BYEDPI_REF="${BYEDPI_REF:-main}"
+# Pinned to the byedpi v0.17.3 release commit. The binary runs as root behind
+# the system proxy, so never build from a moving branch. To upgrade, review
+# the upstream diff and replace this full commit SHA.
+BYEDPI_COMMIT="${BYEDPI_COMMIT:-7efde1b1296eaaa187b70e951894dde17527489c}"
+if [[ ! "$BYEDPI_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+    printf 'BYEDPI_COMMIT must be a full 40-character commit SHA.\n' >&2
+    exit 1
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 THIRD_PARTY_DIR="${SCRIPT_DIR}/third_party"
@@ -43,11 +50,24 @@ done
 mkdir -p "$THIRD_PARTY_DIR" "$BIN_DIR"
 
 if [[ ! -d "$BYEDPI_DIR/.git" ]]; then
-    log "Fetching byedpi from ${BYEDPI_REPO} (ref: ${BYEDPI_REF})"
-    git clone --depth 1 --branch "$BYEDPI_REF" "$BYEDPI_REPO" "$BYEDPI_DIR"
-else
-    log "byedpi already cloned at ${BYEDPI_DIR} — skipping clone"
-    log "(use 'git -C ${BYEDPI_DIR} pull' to update, or delete the dir to re-clone)"
+    log "Fetching byedpi ${BYEDPI_COMMIT} from ${BYEDPI_REPO}"
+    rm -rf "$BYEDPI_DIR"
+    git init -q "$BYEDPI_DIR"
+    git -C "$BYEDPI_DIR" remote add origin "$BYEDPI_REPO"
+fi
+
+# Reused clones are checked too: always build exactly the pinned commit.
+if [[ "$(git -C "$BYEDPI_DIR" rev-parse HEAD 2>/dev/null || true)" != "$BYEDPI_COMMIT" ]]; then
+    git -C "$BYEDPI_DIR" fetch -q --depth 1 origin "$BYEDPI_COMMIT"
+    git -C "$BYEDPI_DIR" checkout -q --detach FETCH_HEAD
+fi
+if [[ "$(git -C "$BYEDPI_DIR" rev-parse HEAD)" != "$BYEDPI_COMMIT" ]]; then
+    err "byedpi checkout does not match the pinned commit ${BYEDPI_COMMIT}."
+    exit 1
+fi
+if [[ -n "$(git -C "$BYEDPI_DIR" status --porcelain --untracked-files=no)" ]]; then
+    err "byedpi sources in ${BYEDPI_DIR} were modified. Delete that directory and run again."
+    exit 1
 fi
 
 log "Building ciadpi for $(uname -m)"

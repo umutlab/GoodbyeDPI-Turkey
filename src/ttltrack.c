@@ -20,6 +20,9 @@
 // Interval between connection tracking cleanup operations
 #define TCP_CLEANUP_INTERVAL_SEC 30
 
+// Upper bound on tracked connections (each record is under 100 bytes)
+#define TCP_CONNTRACK_MAX 65536
+
 /* HACK!
  * uthash uses strlen() for HASH_FIND_STR.
  * We have null bytes in our key, so we can't use strlen()
@@ -153,7 +156,14 @@ static int add_tcp_conntrack(const uint32_t srcip[4], const uint32_t dstip[4],
     if (!(srcip && srcport && dstip && dstport))
         return FALSE;
 
+    /* Records come from inbound SYN+ACK packets, which anyone can spoof.
+     * Cap the table so a flood cannot grow memory without limit. */
+    if (HASH_COUNT(conntrack) >= TCP_CONNTRACK_MAX)
+        return FALSE;
+
     tcp_connrecord_t *tmp_connrecord = malloc(sizeof(tcp_connrecord_t));
+    if (!tmp_connrecord)
+        return FALSE;
     construct_key(srcip, dstip, srcport, dstport, tmp_connrecord->key, is_ipv6);
 
     if (!check_get_tcp_conntrack_key(tmp_connrecord->key, NULL)) {
@@ -235,7 +245,10 @@ int tcp_get_auto_ttl(const uint8_t ttl, const uint8_t autottl1,
                      const uint8_t autottl2, const uint8_t minhops,
                      const uint8_t maxttl) {
     uint8_t nhops = 0;
-    uint8_t ttl_of_fake_packet = 0;
+    /* int, not uint8_t: nhops - autottl2 is negative for close servers
+     * (e.g. 3 - 4) and used to wrap to 255, which then got clamped to
+     * maxttl and let the fake packet reach the server. */
+    int ttl_of_fake_packet = 0;
 
     if (ttl > 98 && ttl < 128) {
         nhops = 128 - ttl;
@@ -251,10 +264,18 @@ int tcp_get_auto_ttl(const uint8_t ttl, const uint8_t autottl1,
         return 0;
     }
 
-    ttl_of_fake_packet = nhops - autottl2;
-    if (ttl_of_fake_packet < autottl2 && nhops <= 9) {
-        ttl_of_fake_packet = nhops - autottl1 - trunc((autottl2 - autottl1) * ((float)nhops/10));
+    ttl_of_fake_packet = (int)nhops - (int)autottl2;
+    if (ttl_of_fake_packet < (int)autottl2 && nhops <= 9) {
+        ttl_of_fake_packet = (int)nhops - (int)autottl1 -
+            (int)trunc((autottl2 - autottl1) * ((float)nhops/10));
     }
+
+    /* Keep the fake strictly short of the server: at least one hop,
+     * and fewer hops than the server is away. */
+    if (ttl_of_fake_packet >= (int)nhops)
+        ttl_of_fake_packet = (int)nhops - 1;
+    if (ttl_of_fake_packet < 1)
+        ttl_of_fake_packet = 1;
 
     if (maxttl && ttl_of_fake_packet > maxttl) {
         ttl_of_fake_packet = maxttl;

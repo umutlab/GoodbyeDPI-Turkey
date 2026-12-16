@@ -34,6 +34,18 @@ LAUNCHD_LABEL="com.cagritaskn.goodbyedpi-turkey"
 LAUNCHD_PLIST="/Library/LaunchDaemons/${LAUNCHD_LABEL}.plist"
 LAUNCHD_TEMPLATE="${MACOS_DIR}/launchd/${LAUNCHD_LABEL}.plist.template"
 
+# The LaunchDaemon runs as root, so it must not start a binary from the
+# user-writable checkout (Desktop, Downloads, ...). The installer copies
+# ciadpi into this root-owned directory and the plist points there.
+INSTALL_DIR="/Library/Application Support/GoodbyeDPI-Turkey"
+INSTALLED_CIADPI="${INSTALL_DIR}/ciadpi"
+
+# Split tunnel (split_tunnel.sh) settings, also cleaned up by run_service_remove.
+PAC_LABEL="com.cagritaskn.goodbyedpi-turkey-pac"
+PAC_PLIST="/Library/LaunchDaemons/${PAC_LABEL}.plist"
+PAC_PORT="1085"
+PAC_URL="http://127.0.0.1:${PAC_PORT}/proxy.pac"
+
 # Defaults — overridable by callers BEFORE sourcing or with env vars.
 CIADPI_HOST="${CIADPI_HOST:-127.0.0.1}"
 CIADPI_PORT="${CIADPI_PORT:-1080}"
@@ -84,31 +96,35 @@ default_interface() {
     route -n get default 2>/dev/null | awk '/interface:/{print $2; exit}'
 }
 
-# Print the human-readable network service name (e.g. "Wi-Fi", "Ethernet")
-# associated with the default route. networksetup's commands need this name,
-# not the BSD device name. Falls back to "Wi-Fi" with a warning.
+# Print the network *service* name (e.g. "Wi-Fi", "USB 10/100/1000 LAN")
+# of the default route. networksetup's proxy and DNS commands need the
+# service name, which can differ from the hardware port name (renamed
+# services, USB/Thunderbolt adapters), so read -listnetworkserviceorder.
+# Fails instead of guessing: changing the wrong service would leave the
+# real one untouched and the snapshot useless.
 detect_network_service() {
     local dev service
     dev="$(default_interface || true)"
     if [[ -z "${dev:-}" ]]; then
-        warn "Varsayılan ağ arayüzü tespit edilemedi; 'Wi-Fi' varsayılıyor."
-        echo "Wi-Fi"
-        return 0
+        die "Varsayılan ağ arayüzü tespit edilemedi. İnternete bağlı olduğunuzdan emin olun."
     fi
 
-    # networksetup -listallhardwareports prints groups like:
-    #   Hardware Port: Wi-Fi
-    #   Device: en0
-    #   Ethernet Address: ...
-    service="$(/usr/sbin/networksetup -listallhardwareports 2>/dev/null \
+    # networksetup -listnetworkserviceorder prints pairs like:
+    #   (1) Wi-Fi
+    #   (Hardware Port: Wi-Fi, Device: en0)
+    # Disabled services are listed as "(*) Name".
+    service="$(/usr/sbin/networksetup -listnetworkserviceorder 2>/dev/null \
         | awk -v dev="$dev" '
-            /^Hardware Port:/ { hp = substr($0, index($0,$3)) }
-            /^Device:/        { if ($2 == dev) { print hp; exit } }
+            /^\([0-9*]+\) / { name = $0; sub(/^\([0-9*]+\) /, "", name); next }
+            /Device: / {
+                d = $0; sub(/.*Device: /, "", d); sub(/\).*/, "", d)
+                if (d == dev && name != "") { print name; exit }
+            }
         ')"
 
     if [[ -z "${service:-}" ]]; then
-        warn "BSD arayüzü '$dev' bir networksetup servisine eşlenemedi; 'Wi-Fi' varsayılıyor."
-        service="Wi-Fi"
+        # Typical case: a full-tunnel VPN owns the default route (utunN).
+        die "Ağ arayüzü '$dev' bir networksetup servisine eşlenemedi. VPN açıksa kapatıp tekrar deneyin."
     fi
     echo "$service"
 }
@@ -300,6 +316,20 @@ run_method_oneshot() {
     require_root "$0"
     require_ciadpi
 
+    # The service owns the snapshot and port 1080; running both would
+    # overwrite or delete the service's saved original settings.
+    if [[ -f "$LAUNCHD_PLIST" ]]; then
+        die "GoodbyeDPI-Turkey hizmeti kurulu. Önce service_remove.sh ile kaldırın."
+    fi
+
+    # A leftover snapshot means an earlier run was killed before it could
+    # restore. Restore it first so we never save the proxied state as the
+    # "original" one.
+    if [[ -f "$STATE_FILE" ]]; then
+        warn "Önceki çalıştırmadan kalan ağ ayarı kaydı bulundu; önce geri yükleniyor."
+        cleanup_and_restore
+    fi
+
     local service
     service="$(detect_network_service)"
     log "Aktif ağ servisi: ${service}"
@@ -339,14 +369,14 @@ render_plist() {
     # <string> element for each arg in its place. Doing it in pure bash
     # avoids awk's "newline in -v" limitation and keeps escaping under
     # our control.
-    local line
+    label="$(xml_escape "$label")"
+    bin="$(xml_escape "$bin")"
+
+    local line a
     while IFS= read -r line || [[ -n "$line" ]]; do
         if [[ "$line" == *"<!-- ARGS_PLACEHOLDER -->"* ]]; then
             for a in "${args[@]}"; do
-                local escaped="${a//&/&amp;}"
-                escaped="${escaped//</&lt;}"
-                escaped="${escaped//>/&gt;}"
-                printf '        <string>%s</string>\n' "$escaped"
+                printf '        <string>%s</string>\n' "$(xml_escape "$a")"
             done
             continue
         fi
@@ -355,6 +385,63 @@ render_plist() {
         line="${line//@CIADPI@/$bin}"
         printf '%s\n' "$line"
     done < "$LAUNCHD_TEMPLATE"
+}
+
+xml_escape() {
+    local s="${1//&/&amp;}"
+    s="${s//</&lt;}"
+    s="${s//>/&gt;}"
+    printf '%s' "$s"
+}
+
+# Copy ciadpi to the root-owned INSTALL_DIR. The checkout copy stays
+# user-writable, so the root LaunchDaemon must never execute it directly.
+install_ciadpi_binary() {
+    /usr/bin/install -d -o root -g wheel -m 0755 "$INSTALL_DIR"
+    /usr/bin/install -o root -g wheel -m 0755 "$CIADPI_BIN" "$INSTALLED_CIADPI"
+    # Re-sign after copying (see build.sh: AMFI kills copies of
+    # linker-signed binaries on Apple Silicon).
+    if command -v codesign >/dev/null 2>&1; then
+        codesign --force --sign - \
+            --identifier com.cagritaskn.goodbyedpi-turkey.ciadpi \
+            "$INSTALLED_CIADPI" >/dev/null 2>&1 \
+            || warn "ciadpi yeniden imzalanamadı; Apple Silicon'da açılmayabilir."
+    fi
+}
+
+# Wait until ciadpi accepts connections on CIADPI_PORT.
+wait_for_ciadpi() {
+    local i
+    for i in {1..20}; do
+        if /usr/bin/nc -z -G 1 "$CIADPI_HOST" "$CIADPI_PORT" >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 0.5
+    done
+    return 1
+}
+
+# Turn split tunnel off if split_tunnel.sh turned it on: stop the PAC
+# server and clear the PAC URL on every service that points at it.
+# Otherwise the PAC keeps sending listed domains to a dead SOCKS port.
+disable_split_tunnel() {
+    if launchctl print "system/${PAC_LABEL}" >/dev/null 2>&1; then
+        log "Split tunnel PAC sunucusu durduruluyor..."
+        launchctl bootout "system/${PAC_LABEL}" 2>/dev/null || true
+    fi
+    rm -f "$PAC_PLIST"
+
+    local svc
+    while IFS= read -r svc; do
+        [[ -n "$svc" ]] || continue
+        # Capture first: "cmd | grep -q" can fail with SIGPIPE under pipefail.
+        local current
+        current="$(/usr/sbin/networksetup -getautoproxyurl "$svc" 2>/dev/null || true)"
+        if grep -qF "URL: ${PAC_URL}" <<<"$current"; then
+            /usr/sbin/networksetup -setautoproxystate "$svc" off || true
+        fi
+    done < <(/usr/sbin/networksetup -listallnetworkservices 2>/dev/null \
+                | tail -n +2 | sed 's/^\*//')
 }
 
 # Install (or replace) the launchd service for the given method, then start
@@ -374,8 +461,10 @@ run_method_service_install() {
     # First time install: snapshot existing state once so service_remove can
     # restore it. Do not overwrite an existing snapshot — that would lose the
     # *original* state if the install script is run multiple times.
+    local new_snapshot=0
     if [[ ! -f "$STATE_FILE" ]]; then
         save_network_state "$service"
+        new_snapshot=1
     else
         log "Önceki ağ ayarı kaydı mevcut, korunuyor: $STATE_FILE"
     fi
@@ -387,9 +476,12 @@ run_method_service_install() {
     fi
     rm -f "$LAUNCHD_PLIST"
 
+    log "ciadpi kopyalanıyor: $INSTALLED_CIADPI"
+    install_ciadpi_binary
+
     log "Yeni launchd plist yazılıyor: $LAUNCHD_PLIST"
     # shellcheck disable=SC2046
-    render_plist "$LAUNCHD_LABEL" "$CIADPI_BIN" \
+    render_plist "$LAUNCHD_LABEL" "$INSTALLED_CIADPI" \
         -i "$CIADPI_HOST" -p "$CIADPI_PORT" $(method_args "$method") \
         > "$LAUNCHD_PLIST"
     chown root:wheel "$LAUNCHD_PLIST"
@@ -399,6 +491,24 @@ run_method_service_install() {
     launchctl bootstrap system "$LAUNCHD_PLIST"
     launchctl enable "system/${LAUNCHD_LABEL}" 2>/dev/null || true
     launchctl kickstart -k "system/${LAUNCHD_LABEL}" 2>/dev/null || true
+
+    # Never point the system proxy at a port nobody listens on.
+    if ! wait_for_ciadpi; then
+        err "ciadpi ${CIADPI_HOST}:${CIADPI_PORT} adresinde başlamadı. Kurulum geri alınıyor."
+        err "Ayrıntılar: /var/log/goodbyedpi-turkey.log"
+        launchctl bootout "system/${LAUNCHD_LABEL}" 2>/dev/null || true
+        rm -f "$LAUNCHD_PLIST" "$INSTALLED_CIADPI"
+        if [[ "$new_snapshot" == 1 ]]; then
+            # Nothing applied yet in this run: just drop the new snapshot.
+            rm -f "$STATE_FILE"
+        else
+            # Reinstall over a working service: the old service is gone now,
+            # so undo the proxy/DNS it had set instead of leaving a dead proxy.
+            disable_split_tunnel
+            cleanup_and_restore
+        fi
+        exit 1
+    fi
 
     apply_proxy "$service"
     if [[ "$(method_dns_mode "$method")" == "yandex" ]]; then
@@ -426,8 +536,15 @@ run_service_remove() {
         rm -f "$LAUNCHD_PLIST"
     fi
 
+    disable_split_tunnel
+
     # Restore proxy + DNS to whatever was active before installation.
     cleanup_and_restore
+
+    rm -f "$INSTALLED_CIADPI"
+    # Split tunnel files (PAC and its domain list copy) live here too.
+    rm -rf "${INSTALL_DIR}/pac"
+    rmdir "$INSTALL_DIR" 2>/dev/null || true
 
     log "GoodbyeDPI-Turkey kaldırıldı."
 }

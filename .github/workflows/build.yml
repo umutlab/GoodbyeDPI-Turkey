@@ -31,12 +31,16 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Test line reader and service removal
+      - name: Test line reader, packet helpers and service removal
         shell: pwsh
         run: |
           gcc -std=c99 -Wall -Wextra -Werror tests/getline.c src/utils/getline.c -o test-getline.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./test-getline.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gcc -std=c99 -Wall -Wextra -Werror tests/packet_helpers.c src/ttltrack.c src/dnsredir.c src/blackwhitelist.c src/utils/getline.c -lws2_32 -o test-packet.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./test-packet.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests/service_remove.ps1
 
@@ -109,8 +113,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-13 = Intel runner, macos-14 = Apple Silicon (M-series).
-        os: [macos-13, macos-14]
+        # macos-15-intel = Intel runner, macos-14 = Apple Silicon (M-series).
+        # (GitHub retired the macos-13 image.)
+        os: [macos-15-intel, macos-14]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -122,7 +127,7 @@ jobs:
       - name: Pick artifact arch name
         id: arch
         run: |
-          if [[ "${{ matrix.os }}" == "macos-13" ]]; then
+          if [[ "${{ matrix.os }}" == "macos-15-intel" ]]; then
             echo "name=macos_x86_64" >> "$GITHUB_OUTPUT"
           else
             echo "name=macos_arm64"  >> "$GITHUB_OUTPUT"
@@ -147,6 +152,8 @@ jobs:
           cp macos/launchd/com.cagritaskn.goodbyedpi-turkey.plist.template "$OUT/launchd/"
           # A copy of _lib.sh is required by every script — it's already
           # in macos/scripts/, so the recursive copy above covers it.
+          # split_tunnel.sh reads the domain list from the directory above scripts/.
+          cp macos/split-tunnel-domains.txt                        "$OUT/"
           cp macos/README.md                                       "$OUT/README.md" || true
           chmod +x "$OUT/scripts/"*.sh
           echo "OUT=$OUT" >> "$GITHUB_ENV"

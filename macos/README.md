@@ -46,7 +46,7 @@ cd GoodbyeDPI-Turkey
 
 `build.sh`:
 
-1. byedpi kaynak kodunu `macos/third_party/byedpi` altına klonlar (ilk seferde),
+1. byedpi kaynak kodunun sabitlenmiş sürümünü (v0.17.3, commit `7efde1b`) `macos/third_party/byedpi` altına indirir ve commit kimliğini doğrular,
 2. `ciadpi` ikilisini derler,
 3. Derlenen ikiliyi `macos/bin/ciadpi`'ye kopyalar.
 
@@ -111,7 +111,7 @@ sudo ./macos/scripts/split_tunnel.sh status  # servis servis mevcut durum
 sudo ./macos/scripts/split_tunnel.sh off     # sistem geneli SOCKS'a dön
 ```
 
-Domain listesi ilk çalıştırmada `/usr/local/etc/goodbyedpi-turkey/` altına
+Domain listesi ilk çalıştırmada root sahipli `/Library/Application Support/GoodbyeDPI-Turkey/pac/` altına
 kopyalanır; listeyi orada düzenleyip tekrar `on` çalıştırın. Bir sitenin
 gerçekten engelli olup olmadığını `curl -s -o /dev/null -w "%{http_code}"
 --noproxy '*' https://site` ile kontrol edin — `000` dönüyorsa listeye ekleyin.

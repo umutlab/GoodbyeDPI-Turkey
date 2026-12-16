@@ -320,18 +320,25 @@ int send_fake_https_request(const HANDLE w_filter,
     return ret;
 }
 
-static int fake_add(const unsigned char *data, size_t size) {
-    struct fake_t *fake = malloc(sizeof(struct fake_t));
-    fake->size = size;
-    fake->data = data;
+/* Takes ownership of data: it is freed if the fake cannot be added. */
+static int fake_add(unsigned char *data, size_t size) {
+    if (!data)
+        return 3;
 
-    for (size_t k = 0; k <= sizeof(fakes) / sizeof(*fakes); k++) {
+    /* "<", not "<=": fakes[30] is one past the end of the array. */
+    for (size_t k = 0; k < sizeof(fakes) / sizeof(*fakes); k++) {
         if (!fakes[k]) {
+            struct fake_t *fake = malloc(sizeof(struct fake_t));
+            if (!fake)
+                break;
+            fake->size = size;
+            fake->data = data;
             fakes[k] = fake;
             fakes_count++;
             return 0;
         }
     }
+    free(data);
     return 3;
 }
 
@@ -341,6 +348,8 @@ int fake_load_from_hex(const char *data) {
         return 1;
 
     unsigned char *finaldata = calloc((len + 2) / 2, 1);
+    if (!finaldata)
+        return 3;
 
     for (size_t i = 0; i<len - 1; i+=2) {
         char num1 = data[i];
@@ -356,8 +365,10 @@ int fake_load_from_hex(const char *data) {
                 curchar -= 'a' - 0xA;
             else if (curchar >= 'A' && curchar <= 'F')
                 curchar -= 'A' - 0xA;
-            else
+            else {
+                free(finaldata);
                 return 2; // incorrect character, not a hex data
+            }
 
             if (!j) {
                 num1 = curchar;
@@ -388,6 +399,8 @@ int fake_load_random(unsigned int count, unsigned int maxsize) {
         len = 8 + (len % maxsize);
 
         unsigned char *data = calloc(len, 1);
+        if (!data)
+            return 2;
         for (unsigned int j=0; j<len; j++) {
             rand_s(&random);
             data[j] = random % 0xFF;
@@ -408,13 +421,20 @@ int fake_load_from_sni(const char *domain_name) {
         return 1; // just extra safeguard against NPE
     }
     // calculate sizes
-    const int name_size = strlen(domain_name);
+    const size_t name_len = strlen(domain_name);
+    /* DNS names are at most 253 bytes; longer ones would also overflow the
+     * 16-bit TLS length fields written below. */
+    if (name_len < 1 || name_len > HOST_MAXLEN)
+        return 1;
+    const int name_size = (int)name_len;
     const int part0_size = sizeof(fake_clienthello_part0);
     const int part1_size = sizeof(fake_clienthello_part1);
     const int sni_head_size = 9;
     const int packet_size = part0_size + part1_size + sni_head_size + name_size;
     // allocate memory
     unsigned char *packet = malloc(packet_size);
+    if (!packet)
+        return 3;
     // copy major parts of packet
     memcpy(packet, fake_clienthello_part0, part0_size);
     memcpy(&packet[part0_size + sni_head_size + name_size], fake_clienthello_part1, part1_size);

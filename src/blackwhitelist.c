@@ -19,6 +19,15 @@ typedef struct blackwhitelist_record {
 
 static blackwhitelist_record_t *blackwhitelist = NULL;
 
+/* Lowercase in place: DNS names are case-insensitive, and the HTTP Host
+ * header may use any case ("Example.com" must match "example.com"). */
+static void lowercase_ascii(char *s) {
+    for (; *s; s++) {
+        if (*s >= 'A' && *s <= 'Z')
+            *s = (char)(*s - 'A' + 'a');
+    }
+}
+
 /**
  * Check if a hostname exists in the blackwhitelist
  */
@@ -44,9 +53,15 @@ static int add_hostname(const char *host) {
 
     blackwhitelist_record_t *tmp_record = malloc(sizeof(blackwhitelist_record_t));
     char *host_c = NULL;
+    if (!tmp_record)
+        return FALSE;
 
     if (!check_get_hostname(host)) {
         host_c = strdup(host);
+        if (!host_c) {
+            free(tmp_record);
+            return FALSE;
+        }
         tmp_record->host = host_c;
         HASH_ADD_KEYPTR(hh, blackwhitelist, tmp_record->host,
                         strlen(tmp_record->host), tmp_record);
@@ -64,8 +79,8 @@ static int add_hostname(const char *host) {
  * Load a list of hostnames from a file into the blackwhitelist
  */
 int blackwhitelist_load_list(const char *filename) {
-    char *line = malloc(HOST_MAXLEN + 1);
-    size_t linelen = HOST_MAXLEN + 1;
+    char *line = NULL;
+    size_t linelen = 0;
     int cnt = 0;
     ssize_t read;
 
@@ -73,8 +88,22 @@ int blackwhitelist_load_list(const char *filename) {
     if (!fp) return FALSE;
 
     while ((read = getline(&line, &linelen, fp)) != -1) {
-        /* works with both \n and \r\n */
-        line[strcspn(line, "\r\n")] = '\0';
+        char *host = line;
+        size_t len;
+
+        /* Skip a UTF-8 BOM (Notepad adds one), surrounding whitespace and
+         * the line ending (\n or \r\n). */
+        if ((unsigned char)host[0] == 0xEF && (unsigned char)host[1] == 0xBB &&
+            (unsigned char)host[2] == 0xBF)
+            host += 3;
+        host += strspn(host, " \t");
+        len = strcspn(host, "\r\n");
+        while (len > 0 && (host[len - 1] == ' ' || host[len - 1] == '\t'))
+            len--;
+        host[len] = '\0';
+        lowercase_ascii(host);
+        memmove(line, host, len + 1);
+
         if (strlen(line) > HOST_MAXLEN) {
             printf("WARNING: host %s exceeds maximum host length and has not been added\n",
                 line);
@@ -88,9 +117,9 @@ int blackwhitelist_load_list(const char *filename) {
             cnt++;
     }
     free(line);
+    fclose(fp);
     if (!blackwhitelist) return FALSE;
     printf("Loaded %d hosts from file %s\n", cnt, filename);
-    fclose(fp);
     return TRUE;
 }
 
@@ -102,11 +131,22 @@ int blackwhitelist_check_hostname(const char *host_addr, size_t host_len) {
     char current_host[HOST_MAXLEN + 1];
     char *tokenized_host = NULL;
 
-    if (host_len > HOST_MAXLEN) return FALSE;
-    if (host_addr && host_len) {
-        memcpy(current_host, host_addr, host_len);
-        current_host[host_len] = '\0';
+    if (!host_addr || !host_len || host_len > HOST_MAXLEN) return FALSE;
+    memcpy(current_host, host_addr, host_len);
+    current_host[host_len] = '\0';
+
+    /* Normalize the HTTP Host value: "Example.COM:8080." -> "example.com".
+     * Without this, case, a port or a trailing dot bypassed the list.
+     * A bracketed IPv6 literal is left alone. */
+    if (current_host[0] != '[') {
+        char *colon = strchr(current_host, ':');
+        if (colon)
+            *colon = '\0';
     }
+    size_t cur_len = strlen(current_host);
+    if (cur_len > 0 && current_host[cur_len - 1] == '.')
+        current_host[cur_len - 1] = '\0';
+    lowercase_ascii(current_host);
 
     if (check_get_hostname(current_host))
             return TRUE;

@@ -14,6 +14,13 @@ pause
 sc stop "GoodbyeDPI"
 sc delete "GoodbyeDPI"
 sc create "GoodbyeDPI" binPath= "\"%CD%\%_arch%\goodbyedpi.exe\" --set-ttl 3" start= "auto"
+if errorlevel 1 (
+    echo Hizmet olusturulamadi. Eski hizmet silinmeyi bekliyor olabilir.
+    echo Acik Hizmetler pencerelerini kapatin veya Windows u yeniden baslatip tekrar deneyin.
+    POPD
+    pause
+    exit /b 1
+)
 sc description "GoodbyeDPI" "Turkiye icin DNS zorlamasini kaldirir. Alternatif Metod"
 sc start "GoodbyeDPI"
 

@@ -121,6 +121,8 @@ WINSOCK_API_LINKAGE INT WSAAPI inet_pton(INT Family, LPCSTR pStringBuf, PVOID pA
 
 #define TCP_HANDLE_OUTGOING_FAKE_PACKET(func) do { \
     should_send_fake = 1; \
+    /* Never reuse a TTL computed for another connection. */ \
+    ttl_of_fake_packet = base_fake_ttl; \
     if (do_auto_ttl || ttl_min_nhops) { \
         TCP_HANDLE_OUTGOING_TTL_PARSE_PACKET_IF() { \
             if (do_auto_ttl) { \
@@ -209,6 +211,16 @@ static struct option long_options[] = {
 static char *filter_string = NULL;
 static char *filter_passive_string = NULL;
 
+/* Filter strings are built once at startup; without memory there is
+ * nothing sensible to run, so stop instead of using a NULL filter. */
+static void *check_alloc(void *ptr) {
+    if (!ptr) {
+        puts("Out of memory!");
+        exit(EXIT_FAILURE);
+    }
+    return ptr;
+}
+
 static void add_filter_str(int proto, int port) {
     const char *udp = " or (udp and !impostor and !loopback and " \
                       "(udp.SrcPort == %d or udp.DstPort == %d))";
@@ -218,7 +230,7 @@ static void add_filter_str(int proto, int port) {
     char *current_filter = filter_string;
     size_t new_filter_size = strlen(current_filter) +
             (proto == IPPROTO_UDP ? strlen(udp) : strlen(tcp)) + 16;
-    char *new_filter = malloc(new_filter_size);
+    char *new_filter = check_alloc(malloc(new_filter_size));
 
     strcpy(new_filter, current_filter);
     if (proto == IPPROTO_UDP)
@@ -233,17 +245,18 @@ static void add_filter_str(int proto, int port) {
 static void add_ip_id_str(int id) {
     char *newstr;
     const char *ipid = " or ip.Id == %d";
-    char *addfilter = malloc(strlen(ipid) + 16);
+    char *addfilter = check_alloc(malloc(strlen(ipid) + 16));
 
     sprintf(addfilter, ipid, id);
 
-    newstr = repl_str(filter_string, IPID_TEMPLATE, addfilter);
+    newstr = check_alloc(repl_str(filter_string, IPID_TEMPLATE, addfilter));
     free(filter_string);
     filter_string = newstr;
 
-    newstr = repl_str(filter_passive_string, IPID_TEMPLATE, addfilter);
+    newstr = check_alloc(repl_str(filter_passive_string, IPID_TEMPLATE, addfilter));
     free(filter_passive_string);
     filter_passive_string = newstr;
+    free(addfilter);
 }
 
 static void add_maxpayloadsize_str(unsigned short maxpayload) {
@@ -253,25 +266,26 @@ static void add_maxpayloadsize_str(unsigned short maxpayload) {
         "and (tcp.PayloadLength ? tcp.PayloadLength < %hu " \
           "or tcp.Payload32[0] == 0x47455420 or tcp.Payload32[0] == 0x504F5354 " \
           "or (tcp.Payload[0] == 0x16 and tcp.Payload[1] == 0x03 and tcp.Payload[2] <= 0x03): true)";
-    char *addfilter = malloc(strlen(maxpayloadsize_str) + 16);
+    char *addfilter = check_alloc(malloc(strlen(maxpayloadsize_str) + 16));
 
     sprintf(addfilter, maxpayloadsize_str, maxpayload);
 
-    newstr = repl_str(filter_string, MAXPAYLOADSIZE_TEMPLATE, addfilter);
+    newstr = check_alloc(repl_str(filter_string, MAXPAYLOADSIZE_TEMPLATE, addfilter));
     free(filter_string);
     filter_string = newstr;
+    free(addfilter);
 }
 
 static void finalize_filter_strings() {
     char *newstr, *newstr2;
 
-    newstr2 = repl_str(filter_string, IPID_TEMPLATE, "");
-    newstr = repl_str(newstr2, MAXPAYLOADSIZE_TEMPLATE, "");
+    newstr2 = check_alloc(repl_str(filter_string, IPID_TEMPLATE, ""));
+    newstr = check_alloc(repl_str(newstr2, MAXPAYLOADSIZE_TEMPLATE, ""));
     free(filter_string);
     free(newstr2);
     filter_string = newstr;
 
-    newstr = repl_str(filter_passive_string, IPID_TEMPLATE, "");
+    newstr = check_alloc(repl_str(filter_passive_string, IPID_TEMPLATE, ""));
     free(filter_passive_string);
     filter_passive_string = newstr;
 }
@@ -375,7 +389,7 @@ static void mix_case(char *pktdata, unsigned int pktlen) {
     if (pktlen <= 0) return;
     for (i = 0; i < pktlen; i++) {
         if (i % 2) {
-            pktdata[i] = (char) toupper(pktdata[i]);
+            pktdata[i] = (char) toupper((unsigned char)pktdata[i]);
         }
     }
 }
@@ -446,7 +460,9 @@ static int extract_sni(const char *pktdata, unsigned int pktlen,
             */
             d[ptr+3] - d[ptr+5] == 2 && d[ptr+5] - d[ptr+8] == 3)
             {
-                if (ptr + 8 + d[ptr+8] > pktlen) {
+                /* Hostname occupies d[ptr+9 .. ptr+8+len]: all of it must
+                 * be inside the payload. */
+                if (ptr + 9 + d[ptr+8] > pktlen) {
                     return FALSE;
                 }
                 hnaddr = &d[ptr+9];
@@ -622,6 +638,7 @@ int main(int argc, char *argv[]) {
     unsigned short max_payload_size = 0;
     BYTE should_send_fake = 0;
     BYTE ttl_of_fake_packet = 0;
+    BYTE base_fake_ttl = 0; /* --set-ttl value, the start for each fake */
     BYTE ttl_min_nhops = 0;
     BYTE auto_ttl_1 = 0;
     BYTE auto_ttl_2 = 0;
@@ -661,9 +678,9 @@ int main(int argc, char *argv[]) {
     }
 
     if (filter_string == NULL)
-        filter_string = strdup(FILTER_STRING_TEMPLATE);
+        filter_string = check_alloc(strdup(FILTER_STRING_TEMPLATE));
     if (filter_passive_string == NULL)
-        filter_passive_string = strdup(FILTER_PASSIVE_STRING_TEMPLATE);
+        filter_passive_string = check_alloc(strdup(FILTER_PASSIVE_STRING_TEMPLATE));
 
     printf(
         "GoodbyeDPI " GOODBYEDPI_VERSION
@@ -890,9 +907,18 @@ int main(int argc, char *argv[]) {
 
                 if (optarg) {
                     char *autottl_copy = strdup(optarg);
+                    if (!autottl_copy) {
+                        puts("Out of memory!");
+                        exit(ERROR_AUTOTTL);
+                    }
                     if (strchr(autottl_copy, '-')) {
                         // token "-" found, start X-Y parser
                         char *autottl_current = strtok(autottl_copy, "-");
+                        if (!autottl_current) {
+                            /* e.g. "--auto-ttl=-": no number before '-' */
+                            puts("Set Auto TTL parameter error!");
+                            exit(ERROR_AUTOTTL);
+                        }
                         auto_ttl_1 = atoub(autottl_current, "Set Auto TTL parameter error!");
                         autottl_current = strtok(NULL, "-");
                         if (!autottl_current) {
@@ -1063,6 +1089,7 @@ int main(int argc, char *argv[]) {
         if (!auto_ttl_max)
             auto_ttl_max = 10;
     }
+    base_fake_ttl = ttl_of_fake_packet;
 
     printf("Block passive: %d\n"                    /* 1 */
            "Block QUIC/HTTP3: %d\n"                 /* 1 */
@@ -1276,10 +1303,11 @@ int main(int argc, char *argv[]) {
                         {
 #ifdef DEBUG
                             char lsni[HOST_MAXLEN + 1] = {0};
-                            extract_sni(packet_data, packet_dataLen,
-                                        &host_addr, &host_len);
-                            memcpy(lsni, host_addr, host_len);
-                            printf("Blocked HTTPS website SNI: %s\n", lsni);
+                            if (extract_sni(packet_data, packet_dataLen,
+                                            &host_addr, &host_len)) {
+                                memcpy(lsni, host_addr, host_len);
+                                printf("Blocked HTTPS website SNI: %s\n", lsni);
+                            }
 #endif
                             if (do_fake_packet) {
                                 TCP_HANDLE_OUTGOING_FAKE_PACKET(send_fake_https_request);
@@ -1481,13 +1509,22 @@ int main(int argc, char *argv[]) {
                      (do_dnsv6_redirect && (packet_type == ipv6_udp_data)))
             {
                 if (!addr.Outbound) {
-                    if ((packet_v4 && dns_handle_incoming(&ppIpHdr->DstAddr, ppUdpHdr->DstPort,
+                    /* Accept replies only from the DNS server we redirected
+                     * to. Otherwise any host could send a reply from the
+                     * DNS port and have its source rewritten to the
+                     * resolver the client asked. */
+                    if (((packet_v4 && ppIpHdr->SrcAddr == dnsv4_addr &&
+                          ppUdpHdr->SrcPort == dnsv4_port) ||
+                         (packet_v6 && ppUdpHdr->SrcPort == dnsv6_port &&
+                          memcmp(ppIpV6Hdr->SrcAddr, dnsv6_addr.s6_addr,
+                                 sizeof(dnsv6_addr.s6_addr)) == 0)) &&
+                        ((packet_v4 && dns_handle_incoming(&ppIpHdr->DstAddr, ppUdpHdr->DstPort,
                                         packet_data, packet_dataLen,
                                         &dns_conn_info, 0))
                         ||
                         (packet_v6 && dns_handle_incoming(ppIpV6Hdr->DstAddr, ppUdpHdr->DstPort,
                                         packet_data, packet_dataLen,
-                                        &dns_conn_info, 1)))
+                                        &dns_conn_info, 1))))
                     {
                         /* Changing source IP and port to the values
                          * from DNS conntrack */

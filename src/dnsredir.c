@@ -4,7 +4,7 @@
  * This is a simple connection tracker for DNS UDP data.
  * It's not a proper one. The caveats as follows:
  *    * Uses only source IP address and port as a hash key;
- *    * One-shot only. Removes conntrack record as soon as gets the reply;
+ *    * Records live for DNS_CLEANUP_INTERVAL_SEC, not just one reply;
  *    * Does not properly parse DNS request and response, only checks some bytes;
  *
  * But anyway, it works fine for DNS.
@@ -165,25 +165,35 @@ static int add_udp_conntrack(const uint32_t srcip[4], const uint16_t srcport,
         return FALSE;
 
     udp_connrecord_t *tmp_connrecord = malloc(sizeof(udp_connrecord_t));
+    udp_connrecord_t *existing = NULL;
+    if (!tmp_connrecord)
+        return FALSE;
     construct_key(srcip, srcport, tmp_connrecord->key, is_ipv6);
 
-    if (!check_get_udp_conntrack_key(tmp_connrecord->key, NULL)) {
-        tmp_connrecord->time = time(NULL);
-
-        if (is_ipv6) {
-            ipv6_copy_addr(tmp_connrecord->dstip, dstip);
-        }
-        else {
-            ipv4_copy_addr(tmp_connrecord->dstip, dstip);
-        }
-        tmp_connrecord->dstport = dstport;
-        HASH_ADD_STR(conntrack, key, tmp_connrecord);
-        debug("Added UDP conntrack\n");
+    /* Resolvers often send several queries (A and AAAA) from one socket
+     * before the first reply. Refresh the record instead of failing, which
+     * made the caller drop the second query. */
+    if (check_get_udp_conntrack_key(tmp_connrecord->key, &existing) && existing) {
+        existing->time = time(NULL);
+        if (is_ipv6)
+            ipv6_copy_addr(existing->dstip, dstip);
+        else
+            ipv4_copy_addr(existing->dstip, dstip);
+        existing->dstport = dstport;
+        free(tmp_connrecord);
+        debug("Refreshed UDP conntrack\n");
         return TRUE;
     }
-    debug("Not added UDP conntrack\n");
-    free(tmp_connrecord);
-    return FALSE;
+
+    tmp_connrecord->time = time(NULL);
+    if (is_ipv6)
+        ipv6_copy_addr(tmp_connrecord->dstip, dstip);
+    else
+        ipv4_copy_addr(tmp_connrecord->dstip, dstip);
+    tmp_connrecord->dstport = dstport;
+    HASH_ADD_STR(conntrack, key, tmp_connrecord);
+    debug("Added UDP conntrack\n");
+    return TRUE;
 }
 
 /**
@@ -212,15 +222,24 @@ static void dns_cleanup() {
 /**
  * Check if a packet looks like a DNS request/response
  */
+static uint16_t read_be16(const char *p) {
+    const unsigned char *u = (const unsigned char *)p;
+    return (uint16_t)((u[0] << 8) | u[1]);
+}
+
 int dns_is_dns_packet(const char *packet_data, const UINT packet_dataLen, const int outgoing) {
     if (packet_dataLen < 16) return FALSE;
 
-    if (outgoing && (ntohs(*(const uint16_t*)(packet_data + 2)) & 0xFA00) == 0 &&
-        (ntohs(*(const uint32_t*)(packet_data + 6))) == 0) {
+    const uint16_t flags = read_be16(packet_data + 2);
+
+    /* A query carries no answer and no authority records. ARCOUNT is not
+     * checked: EDNS queries carry an OPT record there. */
+    if (outgoing && (flags & 0xFA00) == 0 &&
+        read_be16(packet_data + 6) == 0 &&   /* ANCOUNT */
+        read_be16(packet_data + 8) == 0) {   /* NSCOUNT */
         return TRUE;
     }
-    else if (!outgoing &&
-        (ntohs(*(const uint16_t*)(packet_data + 2)) & 0xF800) == 0x8000) {
+    else if (!outgoing && (flags & 0xF800) == 0x8000) {
         return TRUE;
     }
     return FALSE;
@@ -269,10 +288,10 @@ int dns_handle_incoming(const uint32_t srcip[4], const uint16_t srcport,
         /* Looks like DNS response */
         construct_key(srcip, srcport, key, is_ipv6);
         if (check_get_udp_conntrack_key(key, &tmp_connrecord) && tmp_connrecord) {
-            /* Connection exists in conntrack, moving on */
+            /* Connection exists in conntrack, moving on.
+             * The record stays until dns_cleanup() expires it, so replies
+             * to further queries from the same socket are mapped too. */
             deconstruct_key(key, tmp_connrecord, conn_info);
-            HASH_DEL(conntrack, tmp_connrecord);
-            free(tmp_connrecord);
             return TRUE;
         }
     }
