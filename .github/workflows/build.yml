@@ -113,9 +113,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15-intel = Intel runner, macos-14 = Apple Silicon (M-series).
-        # (GitHub retired the macos-13 image.)
-        os: [macos-15-intel, macos-14]
+        # macos-15-intel = Intel runner, macos-15 = Apple Silicon (M-series).
+        # (GitHub retired the macos-13 and macos-14 images.)
+        os: [macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
