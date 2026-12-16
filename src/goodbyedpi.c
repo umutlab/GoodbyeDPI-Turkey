@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <ctype.h>
 #include <signal.h>
@@ -161,7 +162,8 @@ enum ERROR_CODE{
 };
 
 static int running_from_service = 0;
-static int exiting = 0;
+/* Set from the SIGINT handler and the service control thread. */
+static volatile sig_atomic_t exiting = 0;
 static HANDLE filters[MAX_FILTERS];
 static int filter_num = 0;
 static const char http10_redirect_302[] = "HTTP/1.0 302 ";
@@ -244,7 +246,9 @@ static void add_filter_str(int proto, int port) {
 
 static void add_ip_id_str(int id) {
     char *newstr;
-    const char *ipid = " or ip.Id == %d";
+    /* Keep the placeholder after the new clause so further --ip-id
+     * options can be added; finalize_filter_strings() removes it. */
+    const char *ipid = " or ip.Id == %d" IPID_TEMPLATE;
     char *addfilter = check_alloc(malloc(strlen(ipid) + 16));
 
     sprintf(addfilter, ipid, id);
@@ -304,8 +308,27 @@ static char* dumb_memmem(const char* haystack, unsigned int hlen,
     return NULL;
 }
 
+/* Parse a whole decimal number. "abc", "443abc", "" and "-1" used to be
+ * accepted as 0 (or wrapped), e.g. --dns-port abc redirected DNS to port 0. */
+static unsigned long parse_ulong_or_exit(const char *str, const char *msg, int code) {
+    char *end = NULL;
+    unsigned long res;
+
+    if (!str || !isdigit((unsigned char)str[0])) {
+        puts(msg);
+        exit(code);
+    }
+    errno = 0;
+    res = strtoul(str, &end, 10);
+    if (errno == ERANGE || end == str || *end != '\0') {
+        puts(msg);
+        exit(code);
+    }
+    return res;
+}
+
 unsigned short int atousi(const char *str, const char *msg) {
-    long unsigned int res = strtoul(str, NULL, 10u);
+    long unsigned int res = parse_ulong_or_exit(str, msg, ERROR_ATOUSI);
     enum {
         limitValue=0xFFFFu
     };
@@ -318,7 +341,7 @@ unsigned short int atousi(const char *str, const char *msg) {
 }
 
 BYTE atoub(const char *str, const char *msg) {
-    long unsigned int res = strtoul(str, NULL, 10u);
+    long unsigned int res = parse_ulong_or_exit(str, msg, ERROR_AUTOB);
     enum {
         limitValue=0xFFu
     };
@@ -377,10 +400,21 @@ void deinit_all() {
     }
 }
 
-static void sigint_handler(int sig __attribute__((unused))) {
+/* Called from other threads (Ctrl+C handler, service control handler).
+ * Only shut the handles down: WinDivertRecv in the packet loop then fails
+ * and the loop closes the handles itself. Closing them here raced with
+ * WinDivertSend on the main thread, and calling exit() here raced with
+ * main's own exit. */
+void request_stop(void) {
     exiting = 1;
-    deinit_all();
-    exit(EXIT_SUCCESS);
+    for (int i = 0; i < filter_num; i++) {
+        if (filters[i])
+            WinDivertShutdown(filters[i], WINDIVERT_SHUTDOWN_BOTH);
+    }
+}
+
+static void sigint_handler(int sig __attribute__((unused))) {
+    request_stop();
 }
 
 static void mix_case(char *pktdata, unsigned int pktlen) {
@@ -604,7 +638,9 @@ int main(int argc, char *argv[]) {
     int packet_v4, packet_v6;
     HANDLE w_filter = NULL;
     WINDIVERT_ADDRESS addr;
-    char packet[MAX_PACKET_SIZE];
+    /* static: 64 KiB does not belong on the stack next to the fragment and
+     * fake-packet buffers. */
+    static char packet[MAX_PACKET_SIZE];
     PVOID packet_data;
     UINT packetLen;
     UINT packet_dataLen;
@@ -799,7 +835,7 @@ int main(int argc, char *argv[]) {
                 break;
             case 'z': // --port
                 /* i is used as a temporary variable here */
-                i = atoi(optarg);
+                i = atousi(optarg, "Port parameter error!");
                 if (i <= 0 || i > 65535) {
                     printf("Port parameter error!\n");
                     exit(ERROR_PORT_BOUNDS);
@@ -854,6 +890,10 @@ int main(int argc, char *argv[]) {
                     exit(ERROR_DNS_V4_PORT);
                 }
                 dnsv4_port = atousi(optarg, "DNS port parameter error!");
+                if (!dnsv4_port) {
+                    puts("DNS port parameter error!");
+                    exit(ERROR_DNS_V4_PORT);
+                }
                 if (dnsv4_port != 53) {
                     add_filter_str(IPPROTO_UDP, dnsv4_port);
                 }
@@ -867,6 +907,10 @@ int main(int argc, char *argv[]) {
                     exit(ERROR_DNS_V6_PORT);
                 }
                 dnsv6_port = atousi(optarg, "DNS port parameter error!");
+                if (!dnsv6_port) {
+                    puts("DNS port parameter error!");
+                    exit(ERROR_DNS_V6_PORT);
+                }
                 if (dnsv6_port != 53) {
                     add_filter_str(IPPROTO_UDP, dnsv6_port);
                 }
@@ -1096,7 +1140,7 @@ int main(int argc, char *argv[]) {
            "Fragment HTTP: %u\n"                    /* 2 */
            "Fragment persistent HTTP: %u\n"         /* 3 */
            "Fragment HTTPS: %u\n"                   /* 4 */
-           "Fragment by SNI: %u\n"                  /* 5 */
+           "Fragment by SNI: %d\n"                  /* 5 */
            "Native fragmentation (splitting): %d\n" /* 6 */
            "Fragments sending in reverse: %d\n"     /* 7 */
            "hoSt: %d\n"                             /* 8 */
@@ -1589,10 +1633,18 @@ int main(int argc, char *argv[]) {
             }
         }
         else {
-            // error, ignore
-            if (!exiting)
-                printf("Error receiving packet!\n");
+            DWORD recv_error = GetLastError();
+            if (exiting || recv_error == ERROR_NO_DATA)
+                break; /* handle was shut down: stop cleanly */
+            if (recv_error == ERROR_INSUFFICIENT_BUFFER) {
+                /* A packet larger than the buffer: it cannot be reinjected,
+                 * but this must not stop filtering for everything else. */
+                continue;
+            }
+            printf("Error receiving packet: %lu\n", recv_error);
             break;
         }
     }
+    deinit_all();
+    return 0;
 }
