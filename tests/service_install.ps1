@@ -2,11 +2,12 @@
 # in a temporary folder. No real service is touched.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
-$root = Join-Path ([IO.Path]::GetTempPath()) "gdpi install (test) $([guid]::NewGuid().ToString('N').Substring(0,8))"
-$dest = Join-Path $root 'pf\GoodbyeDPI-Turkey'
-$log = Join-Path $root 'sc.log'
+$root = Join-Path ([IO.Path]::GetTempPath()) "gdpi 100% ^ & (test) $([guid]::NewGuid().ToString('N').Substring(0,8))"
+$mockDir = Join-Path ([IO.Path]::GetTempPath()) "gdpi-mock-$([guid]::NewGuid().ToString('N').Substring(0,8))"
+$dest = Join-Path $mockDir 'pf (x)\GoodbyeDPI-Turkey'
+$log = Join-Path $mockDir 'sc.log'
 $saved = @{}
-foreach ($n in 'ProgramFiles', 'ProgramW6432', 'MOCK_DIR') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+foreach ($n in 'ProgramFiles', 'ProgramW6432', 'MOCK_DIR', 'GDPI_RUN') { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
 
 function Save($path, $text) {
     [IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n").Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
@@ -15,21 +16,22 @@ function Edit($text, $from, $to) {
     if (-not $text.Contains($from)) { throw "Script changed, not found: $from" }
     $text.Replace($from, $to)
 }
-function Run($name) {
+function Run($name, $folder = $root) {
     if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log }
-    $out = & $env:ComSpec /d /c "call `"$root\$name`" <nul" 2>&1 | Out-String
+    $env:GDPI_RUN = "$folder\$name"
+    $out = & $env:ComSpec /d /s /c '"%GDPI_RUN%" <nul' 2>&1 | Out-String
     $calls = if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Raw } else { '' }
     [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out; Calls = $calls }
 }
 function Check($ok, $what, $r) { if (-not $ok) { throw "$what`nexit=$($r.Code)`n$($r.Calls)`n$($r.Out)" } }
 
 try {
-    New-Item -ItemType Directory "$root\pf", "$root\x86_64" | Out-Null
-    $env:ProgramFiles = "$root\pf"; $env:ProgramW6432 = "$root\pf"; $env:MOCK_DIR = $root
+    New-Item -ItemType Directory "$mockDir\pf (x)", "$root\x86_64" | Out-Null
+    $env:ProgramFiles = "$mockDir\pf (x)"; $env:ProgramW6432 = "$mockDir\pf (x)"; $env:MOCK_DIR = $mockDir
     foreach ($f in 'goodbyedpi.exe', 'WinDivert.dll', 'WinDivert64.sys') { Save "$root\x86_64\$f" "v1 $f" }
 
     # The fake keeps an "exists" file. A deleted service lingers for one query.
-    Save "$root\mock.cmd" @'
+    Save "$mockDir\mock.cmd" @'
 @echo off
 >>"%MOCK_DIR%\sc.log" echo %*
 if "%~1"=="create" goto create
@@ -93,25 +95,31 @@ exit /b 0
     Check ($r.Code -eq 0 -and (Get-Content -LiteralPath "$dest\x86_64\goodbyedpi.exe" -Raw).StartsWith('v2')) 'not updated' $r
 
     # Failures are reported, not hidden.
-    Save "$root\failstart" 'x'
+    Save "$mockDir\failstart" 'x'
     $r = Run 'service_install_dnsredir_turkey.cmd'
     Check ($r.Code -eq 1) 'start failure hidden' $r
-    Remove-Item -LiteralPath "$root\failstart"
-    Save "$root\notadmin" 'x'
+    Remove-Item -LiteralPath "$mockDir\failstart"
+    Save "$mockDir\notadmin" 'x'
     $r = Run 'service_install_dnsredir_turkey.cmd'
     Check ($r.Code -eq 1 -and $r.Calls -eq '') 'must not touch the service without admin rights' $r
-    Remove-Item -LiteralPath "$root\notadmin"
+    Remove-Item -LiteralPath "$mockDir\notadmin"
     Rename-Item -LiteralPath "$root\x86_64\WinDivert64.sys" 'gone.sys'
     $r = Run 'service_install_dnsredir_turkey.cmd'
     Check ($r.Code -eq 1 -and $r.Calls -eq '') 'must keep the old service when a file is missing' $r
 
     $r = Run 'service_remove.cmd'
     Check ($r.Code -eq 0 -and -not (Test-Path -LiteralPath $dest)) 'files left after removal' $r
+    # A ZIP extracted to the install folder itself must keep its files.
+    New-Item -ItemType Directory "$dest\x86_64" | Out-Null
+    Copy-Item -LiteralPath "$root\service_remove.cmd" $dest
+    Save "$dest\x86_64\goodbyedpi.exe" 'v2'
+    $r = Run 'service_remove.cmd' $dest
+    Check (Test-Path -LiteralPath "$dest\x86_64\goodbyedpi.exe") 'package files deleted' $r
     $r = Run 'service_remove.cmd'
     Check ($r.Code -eq 0) 'second removal failed' $r
     Write-Output 'service install tests passed'
     exit 0
 } finally {
     foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
-    if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+    foreach ($d in $root, $mockDir) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
 }

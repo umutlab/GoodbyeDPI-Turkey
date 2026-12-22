@@ -4,5 +4,5 @@ setlocal EnableExtensions DisableDelayedExpansion
 set "GDPI_DESC=Turkiye icin DNS zorlamasini kaldirir. Alternatif Metod"
 set "GDPI_ARGS=--set-ttl 3"
 set "GDPI_MANUAL_DNS=1"
-call "%~dp0_service_install.cmd"
-exit /b %errorlevel%
+rem No "call" here: it would misread ^ or % in the folder path.
+"%~dp0_service_install.cmd"

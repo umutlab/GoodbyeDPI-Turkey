@@ -41,7 +41,9 @@ goto files
 echo GoodbyeDPI hizmeti zaten yok.
 
 rem Delete only the files the installer copied.
+rem Skip this if the ZIP itself was extracted there.
 :files
+if /i "%~dp0"=="%DEST%\" goto done
 if not exist "%DEST%\" goto done
 for %%A in (x86 x86_64) do (
     for %%F in (goodbyedpi.exe WinDivert.dll WinDivert32.sys WinDivert64.sys) do (
