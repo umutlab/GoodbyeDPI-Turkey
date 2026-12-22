@@ -67,8 +67,41 @@ static void test_dns(void)
         assert(info.srcport == cport);
     }
 
+    /* One socket, two servers: each reply maps to its own server. */
+    uint32_t second[4] = {0x01010101, 0, 0, 0};
+    q[1] = 0x35;
+    assert(dns_handle_outgoing(client, cport, second, dport, q, sizeof(q), 0));
+    assert(dns_handle_incoming(client, cport, r, sizeof(r), &info, 0));
+    assert(info.dstip[0] == resolver[0]);
+    r[1] = 0x35;
+    assert(dns_handle_incoming(client, cport, r, sizeof(r), &info, 0));
+    assert(info.dstip[0] == second[0]);
+    r[1] = 0x36; /* never asked */
+    assert(!dns_handle_incoming(client, cport, r, sizeof(r), &info, 0));
+    r[1] = 0x34;
+
     /* Unknown client port: not ours. */
     assert(!dns_handle_incoming(client, htons(50001), r, sizeof(r), &info, 0));
+}
+
+static void test_ttl_tracking(void)
+{
+    uint32_t server[4] = {0x08080808, 0, 0, 0}, client[4] = {0x0100000a, 0, 0, 0};
+    uint16_t sport = htons(80), cport = htons(50000);
+    tcp_conntrack_info_t info;
+
+    assert(tcp_handle_incoming(server, client, sport, cport, 0, 55));
+    /* Every request on a keep-alive connection finds the TTL. */
+    for (int i = 0; i < 2; i++) {
+        memset(&info, 0, sizeof(info));
+        assert(tcp_handle_outgoing(client, server, cport, sport, &info, 0));
+        assert(info.ttl == 55);
+    }
+    /* Reused ports: the new TTL wins. */
+    assert(tcp_handle_incoming(server, client, sport, cport, 0, 120));
+    assert(tcp_handle_outgoing(client, server, cport, sport, &info, 0));
+    assert(info.ttl == 120);
+    assert(!tcp_handle_outgoing(client, server, htons(1), sport, &info, 0));
 }
 
 static int check(const char *host)
@@ -106,6 +139,7 @@ int main(void)
 {
     test_auto_ttl();
     test_dns();
+    test_ttl_tracking();
     test_blacklist();
     puts("packet helper tests passed");
     return 0;

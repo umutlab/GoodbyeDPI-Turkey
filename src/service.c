@@ -64,15 +64,18 @@ void WINAPI service_controlhandler(DWORD request)
     {
         case SERVICE_CONTROL_STOP:
         case SERVICE_CONTROL_SHUTDOWN:
+            // Report the pending stop first: service_main() may report
+            // SERVICE_STOPPED as soon as request_stop() is called, and a
+            // late SERVICE_STOP_PENDING would overwrite it.
+            ServiceStatus.dwCurrentState  = SERVICE_STOP_PENDING;
+            ServiceStatus.dwWaitHint      = 5000;
+            SetServiceStatus(hStatus, &ServiceStatus);
             // Ask the packet loop to stop. main() closes the WinDivert
             // handles itself, and service_main() reports SERVICE_STOPPED
             // once main() has returned. Closing the handles from this
             // thread raced with WinDivertSend on the main thread.
             request_stop();
-            ServiceStatus.dwWin32ExitCode = 0;
-            ServiceStatus.dwCurrentState  = SERVICE_STOP_PENDING;
-            ServiceStatus.dwWaitHint      = 5000;
-            break;
+            return;
         default:
             break;
     }

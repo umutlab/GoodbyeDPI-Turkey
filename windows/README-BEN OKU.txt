@@ -15,16 +15,16 @@ Hizmet kurarak kullanma: Yalnızca bir kez hizmeti kurup ardından elle herhangi
 Batch dosyası ile kullanma: batch dosyası ile kullanmada her defasında elle batch dosyasını başlatarak kullanmanız gerekir (batch penceresi kapatıldığında GoodbyeDPI kullanımına son verilir).
 Note
 
-İndirdiğiniz ZIP dosyasını çıkarttığınız konumdan taşımayın. Kurulacak hizmet .cmd dosyasını çalıştırdığınız dosya yolunu kullanacağından eğer dosyaları taşırsanız hizmet çalışmayacaktır. (Tavsiyem sizi rahatsız etmeyecek bir konuma ZIP dosyasını çıkarmanız ve dosyaları orada saklamanız. Örneğin, C:\GoodbyeDPI\.)
+Hizmet dosyaları kurulum sırasında C:\Program Files\GoodbyeDPI-Turkey klasörüne kopyalanır. Kurulumdan sonra ZIP dosyasını çıkarttığınız klasörü taşıyabilir veya silebilirsiniz. Hizmeti kaldırmak için service_remove.cmd dosyası gerekir.
 
 Hizmet Kurarak Kullanma (Windows başlatılırken otomatik olarak çalıştırılır)
 GoodbyeDPI Türkiye versiyonunu hizmet kurarak kullanmak için:
 
-goodbyedpi-0.2.3rc3-turkey.zip dosyasını bilgisayarınıza indirin.
+En son sürümün Windows ZIP dosyasını (https://github.com/umutlab/GoodbyeDPI-Turkey/releases/latest) bilgisayarınıza indirin.
 ZIP dosyasını herhangi bir dizine çıkarın.
 Çıkartılan dosyalardan service_install_dnsredir_turkey.cmd dosyasına sağ tıklayarak Yönetici Olarak Çalıştır seçeneğini seçin.
 Açılan konsol penceresinde herhangi bir tuşuna basın.
-Pencere, hizmet kurulduğunda otomatik olarak kapanacak ve hizmet de otomatik olarak başlayacaktır.
+Pencerede "Hizmet kuruldu ve calisiyor" yazısını görünce bir tuşa basıp pencereyi kapatın. Bir hata olursa nedeni aynı pencerede yazar.
 Note
 
 Bu işlem bilgisayarınıza GoodbyeDPI hizmetini kuracaktır. GoodbyeDPI hizmetini bilgisayarınızdan kaldırmak için çıkarttığınız dosyalar içerisindeki service_remove.cmd dosyasını yönetici olarak çalıştırmanız gerekmektedir.
@@ -32,7 +32,7 @@ Bu işlem bilgisayarınıza GoodbyeDPI hizmetini kuracaktır. GoodbyeDPI hizmeti
 Batch Dosyası İle Kullanma (Tek seferlik, pencere kapatıldığında sona erecek şekilde)
 GoodbyeDPI Türkiye fork'unu batch dosyasını çalıştırarak kullanmak için (Bir komut penceresi açılır ve uygulama çalışmaya başlar, bu pencere kapatıldığında çalışmaya son verilir) :
 
-goodbyedpi-0.2.3rc3-turkey.zip dosyasını bilgisayarınıza indirin.
+En son sürümün Windows ZIP dosyasını (https://github.com/umutlab/GoodbyeDPI-Turkey/releases/latest) bilgisayarınıza indirin.
 ZIP dosyasını herhangi bir dizine çıkarın.
 Çıkartılan dosyalardan turkey_dnsredir.cmd dosyasına sağ tıklayarak Yönetici Olarak Çalıştır seçeneğini seçin.
 Note
@@ -42,7 +42,7 @@ turkey_dnsredir.cmd dosyasını yönetici olarak çalıştırdığınızda Goodb
 Sık Karşılaşılan Sorunlar
 WinDivert dosyaları bulunamadığında arşivin eksiksiz olduğunu ve güvenlik yazılımının uyarılarını kontrol edin. Kaynağını doğrulayamadığınız dosyaları çalıştırmayın.
 
-Hizmetin başlatmaya çalışıldığında "Dosya yolu bulunamadı" hatası: Bu hata indirdiğiniz .zip klasörünü çıkardığınız konumdan farklı bir konuma taşımanız halinde ya da bazı dosyaları silmeniz halinde ortaya çıkar. Bu durumda goodbyedpi-0.2.3rc3-turkey.zip dosyasını tekrar bilgisayarınızda bir konuma çıkararak öncelikle service_remove.cmd dosyasını yönetici olarak çalıştırdıktan sonra seçeceğiniz diğer .cmd dosyasını tekrar çalıştırarak bu sorunu çözebilirsiniz.
+Hizmetin başlatmaya çalışıldığında "Dosya yolu bulunamadı" hatası: Eski sürümlerde hizmet, ZIP dosyasını çıkarttığınız klasörden çalışıyordu ve klasör taşınınca bozuluyordu. En son sürümü indirip istediğiniz service_install_... dosyasını yönetici olarak çalıştırın. Eski hizmet otomatik olarak değiştirilir.
 
 Bazı sitelerin yavaş açılması/açılmaması sorunu: Bu sorunu komut dosyalarında TTL ayarı bulunan yöntemlerde yaşayabilirsiniz. Eğer belirli siteler yavaş açılıyor ya da hiç açılmıyorsa TTL ayarı içermeyen 2 ve 4 numaralı alternatif metodları kullanarak bu sorunu çözebilirsiniz. Eğer hali hazırda başka bir komut dosyası ile kurulum yaptıysanız öncelikle service_remove.cmd komut dosyasını yönetici olarak çalıştırıp ardından 2 veya 4 numaralı alternatif yöntemleri service_install_dnsredir_turkey_alternative2_superonline ya da service_install_dnsredir_turkey_alternative4_superonline isimli komut dosyalarını yönetici olarak çalıştırıp talimatları takip ederek kurmalısınız.
 

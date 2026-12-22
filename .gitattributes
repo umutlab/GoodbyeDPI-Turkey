@@ -1,0 +1,7 @@
+# cmd.exe misreads labels in LF-only batch files, so archives must ship CRLF.
+*.cmd text eol=crlf
+windows/*.txt text eol=crlf
+*.sh text eol=lf
+*.template text eol=lf
+macos/split-tunnel-domains.txt text eol=lf
+macos/Makefile text eol=lf

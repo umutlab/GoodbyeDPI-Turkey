@@ -153,8 +153,19 @@ static int add_tcp_conntrack(const uint32_t srcip[4], const uint32_t dstip[4],
                              const uint8_t is_ipv6, const uint8_t ttl
                             )
 {
+    char key[TCP_CONNRECORD_KEY_LEN];
+    tcp_connrecord_t *existing = NULL;
+
     if (!(srcip && srcport && dstip && dstport))
         return FALSE;
+
+    /* A retransmitted SYN+ACK, or a new connection reusing the ports. */
+    construct_key(srcip, dstip, srcport, dstport, key, is_ipv6);
+    if (check_get_tcp_conntrack_key(key, &existing) && existing) {
+        existing->time = time(NULL);
+        existing->ttl = ttl;
+        return TRUE;
+    }
 
     /* Records come from inbound SYN+ACK packets, which anyone can spoof.
      * Cap the table so a flood cannot grow memory without limit. */
@@ -164,18 +175,12 @@ static int add_tcp_conntrack(const uint32_t srcip[4], const uint32_t dstip[4],
     tcp_connrecord_t *tmp_connrecord = malloc(sizeof(tcp_connrecord_t));
     if (!tmp_connrecord)
         return FALSE;
-    construct_key(srcip, dstip, srcport, dstport, tmp_connrecord->key, is_ipv6);
-
-    if (!check_get_tcp_conntrack_key(tmp_connrecord->key, NULL)) {
-        tmp_connrecord->time = time(NULL);
-        tmp_connrecord->ttl = ttl;
-        HASH_ADD_STR(conntrack, key, tmp_connrecord);
-        debug("Added TCP conntrack %u:%hu - %u:%hu\n", srcip[0], ntohs(srcport), dstip[0], ntohs(dstport));
-        return TRUE;
-    }
-    debug("Not added TCP conntrack %u:%hu - %u:%hu\n", srcip[0], ntohs(srcport), dstip[0], ntohs(dstport));
-    free(tmp_connrecord);
-    return FALSE;
+    memcpy(tmp_connrecord->key, key, sizeof(key));
+    tmp_connrecord->time = time(NULL);
+    tmp_connrecord->ttl = ttl;
+    HASH_ADD_STR(conntrack, key, tmp_connrecord);
+    debug("Added TCP conntrack %u:%hu - %u:%hu\n", srcip[0], ntohs(srcport), dstip[0], ntohs(dstport));
+    return TRUE;
 }
 
 // Remove expired connections from tracking table
@@ -228,10 +233,10 @@ int tcp_handle_outgoing(uint32_t srcip[4], uint32_t dstip[4],
     tcp_cleanup();
     construct_key(dstip, srcip, dstport, srcport, key, is_ipv6);
     if (check_get_tcp_conntrack_key(key, &tmp_connrecord) && tmp_connrecord) {
-        /* Connection exists in conntrack, moving on */
+        /* Keep the record: later requests on a keep-alive connection need
+         * the TTL too. tcp_cleanup() removes it once it is idle. */
         deconstruct_key(key, tmp_connrecord, conn_info);
-        HASH_DEL(conntrack, tmp_connrecord);
-        free(tmp_connrecord);
+        tmp_connrecord->time = time(NULL);
         debug("____tcp_handle_outgoing TRUE: srcport = %hu\n", ntohs(srcport));
         return TRUE;
     }

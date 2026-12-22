@@ -1,6 +1,6 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-lightgrey.svg)](#)
-[![Downloads](https://img.shields.io/github/downloads/cagritaskn/GoodbyeDPI-Turkey/total.svg)](https://github.com/cagritaskn/GoodbyeDPI-Turkey/releases/)
+[![Downloads](https://img.shields.io/github/downloads/umutlab/GoodbyeDPI-Turkey/total.svg)](https://github.com/umutlab/GoodbyeDPI-Turkey/releases/)
 
 > **macOS desteği:** Bu fork artık macOS'ta da çalışır (Intel ve Apple Silicon).
 > Hızlı başlangıç için **[`macOS Kullanıcıları İçin`](https://github.com/cagritaskn/GoodbyeDPI-Turkey#macos-kullan%C4%B1c%C4%B1lar%C4%B1-i%CC%87%C3%A7in)** başlığını ziyaret edebilirsiniz.
@@ -11,7 +11,7 @@
 # SplitWire-Turkey Hakkında Önemli Not (29.07.2025)
 >
 > [!IMPORTANT]
-> Bazı kullanıcılar Discord'a erişmekte veya diğer web sitelerindeki bazı içeriklerin yüklenmemesi hakkında geri bildirimde bulunduğundan farklı metotlarla ancak aynı işlev ile çalışan **[SplitWire-Turkey](https://github.com/cagritaskn/SplitWire-Turkey)** uygulamasını yayınladık. GoodbyeDPI'ı kaldırdıktan sonra ([GoodbyeDPI-Turkey Doğru Şekilde Kaldırma Rehberi](https://github.com/cagritaskn/GoodbyeDPI-Turkey/blob/master/REVERT.md)) **[bu aracımızı](https://github.com/cagritaskn/SplitWire-Turkey)** kullanmayı deneyebilirsiniz.
+> Bazı kullanıcılar Discord'a erişmekte veya diğer web sitelerindeki bazı içeriklerin yüklenmemesi hakkında geri bildirimde bulunduğundan farklı metotlarla ancak aynı işlev ile çalışan **[SplitWire-Turkey](https://github.com/cagritaskn/SplitWire-Turkey)** uygulamasını yayınladık. GoodbyeDPI'ı kaldırdıktan sonra ([GoodbyeDPI-Turkey Doğru Şekilde Kaldırma Rehberi](REVERT.md)) **[bu aracımızı](https://github.com/cagritaskn/SplitWire-Turkey)** kullanmayı deneyebilirsiniz.
 
 > [!CAUTION]
 > Antivirüs uyarısı alırsanız işlemi durdurun. Koruma geçmişini ve dosyanın kaynağını kontrol edin. Güvenlik yazılımını kaldırmayın veya klasörü tarama dışında bırakmayın.
@@ -46,17 +46,17 @@ GoodbyeDPI'ın Türkiye fork'unu kullanmak için iki yöntem bulunmaktadır.
 - Batch dosyası ile kullanma: batch dosyası ile kullanmada her defasında elle batch dosyasını başlatarak kullanmanız gerekir (batch penceresi kapatıldığında GoodbyeDPI kullanımına son verilir).
 
 > [!NOTE]
-> İndirdiğiniz ZIP dosyasını çıkarttığınız konumdan taşımayın. Kurulacak hizmet .cmd dosyasını çalıştırdığınız dosya yolunu kullanacağından eğer dosyaları taşırsanız hizmet çalışmayacaktır. (Tavsiyem sizi rahatsız etmeyecek bir konuma ZIP dosyasını çıkarmanız ve dosyaları orada saklamanız. Örneğin, ``C:\GoodbyeDPI\``.)
+> Hizmet dosyaları kurulum sırasında `C:\Program Files\GoodbyeDPI-Turkey` klasörüne kopyalanır. Kurulumdan sonra ZIP dosyasını çıkarttığınız klasörü taşıyabilir veya silebilirsiniz. Hizmeti kaldırmak için `service_remove.cmd` dosyası gerekir.
 
 ## Hizmet Kurarak Kullanma (Windows başlatılırken otomatik olarak çalıştırılır)
 
 GoodbyeDPI Türkiye versiyonunu hizmet kurarak kullanmak için:
 
-- [goodbyedpi-0.2.3rc3-turkey.zip](https://github.com/cagritaskn/GoodbyeDPI-Turkey/releases/download/release-0.2.3rc3-turkey/goodbyedpi-0.2.3rc3-turkey.zip) dosyasını bilgisayarınıza indirin.
+- [En son sürümün Windows ZIP dosyasını](https://github.com/umutlab/GoodbyeDPI-Turkey/releases/latest) bilgisayarınıza indirin.
 - ZIP dosyasını herhangi bir dizine çıkarın.
 - Çıkartılan dosyalardan ``service_install_dnsredir_turkey.cmd`` dosyasına sağ tıklayarak ``Yönetici Olarak Çalıştır`` seçeneğini seçin.
 - Açılan konsol penceresinde herhangi bir tuşuna basın.
-- Pencere, hizmet kurulduğunda otomatik olarak kapanacak ve hizmet de otomatik olarak başlayacaktır.
+- Pencerede "Hizmet kuruldu ve calisiyor" yazısını görünce bir tuşa basıp pencereyi kapatın. Bir hata olursa nedeni aynı pencerede yazar.
 
 > [!NOTE]
 > Bu işlem bilgisayarınıza GoodbyeDPI hizmetini kuracaktır. GoodbyeDPI hizmetini bilgisayarınızdan kaldırmak için çıkarttığınız dosyalar içerisindeki ``service_remove.cmd`` dosyasını yönetici olarak çalıştırmanız gerekmektedir.
@@ -65,7 +65,7 @@ GoodbyeDPI Türkiye versiyonunu hizmet kurarak kullanmak için:
 
 GoodbyeDPI Türkiye fork'unu batch dosyasını çalıştırarak kullanmak için **(Bir komut penceresi açılır ve uygulama çalışmaya başlar, bu pencere kapatıldığında çalışmaya son verilir)** :
 
-- [goodbyedpi-0.2.3rc3-turkey.zip](https://github.com/cagritaskn/GoodbyeDPI-Turkey/releases/download/release-0.2.3rc3-turkey/goodbyedpi-0.2.3rc3-turkey.zip) dosyasını bilgisayarınıza indirin.
+- [En son sürümün Windows ZIP dosyasını](https://github.com/umutlab/GoodbyeDPI-Turkey/releases/latest) bilgisayarınıza indirin.
 - ZIP dosyasını herhangi bir dizine çıkarın.
 - Çıkartılan dosyalardan ``turkey_dnsredir.cmd`` dosyasına sağ tıklayarak ``Yönetici Olarak Çalıştır`` seçeneğini seçin.
 
@@ -74,7 +74,7 @@ GoodbyeDPI Türkiye fork'unu batch dosyasını çalıştırarak kullanmak için 
 
 ## GoodbyeDPI'ı Kaldırmak ve DNS Ayarlarını Eski Haline Getirmek
 
-GoodbyeDPI'ı tamamen kapatmak ve silmek, bununla birlikte DNS atamasını kaldırmak için **[bu rehberi](https://github.com/cagritaskn/GoodbyeDPI-Turkey/blob/master/REVERT.md)** takip edebilirsiniz.
+GoodbyeDPI'ı tamamen kapatmak ve silmek, bununla birlikte DNS atamasını kaldırmak için **[bu rehberi](REVERT.md)** takip edebilirsiniz.
 
 ## macOS Kullanıcıları İçin
 
@@ -92,7 +92,7 @@ macOS kullanıcıları için özet:
 
 ```bash
 # 1. Tek seferlik kurulum
-git clone https://github.com/cagritaskn/GoodbyeDPI-Turkey.git
+git clone https://github.com/umutlab/GoodbyeDPI-Turkey.git
 cd GoodbyeDPI-Turkey
 ./macos/build.sh                                            # ciadpi'yi derler
 
@@ -111,7 +111,7 @@ sudo ./macos/scripts/service_remove.sh
 - **WinDivert dosyaları bulunamadı** — WinDivert dosyaları bulunamadığında arşivin eksiksiz olduğunu ve güvenlik yazılımının uyarılarını kontrol edin. Kaynağını doğrulayamadığınız dosyaları çalıştırmayın.
 
 - Hizmetin başlatmaya çalışıldığında "Dosya yolu bulunamadı" hatası:
-Bu hata indirdiğiniz .zip klasörünü çıkardığınız konumdan farklı bir konuma taşımanız halinde ya da bazı dosyaları silmeniz halinde ortaya çıkar. Bu durumda [goodbyedpi-0.2.3rc3-turkey.zip](https://github.com/cagritaskn/GoodbyeDPI-Turkey/releases/download/release-0.2.3rc3-turkey/goodbyedpi-0.2.3rc3-turkey.zip) dosyasını tekrar bilgisayarınızda bir konuma çıkararak öncelikle service_remove.cmd dosyasını yönetici olarak çalıştırdıktan sonra seçeceğiniz diğer .cmd dosyasını tekrar çalıştırarak bu sorunu çözebilirsiniz.
+Eski sürümlerde hizmet, ZIP dosyasını çıkarttığınız klasörden çalışıyordu ve klasör taşınınca bozuluyordu. En son sürümü indirip istediğiniz `service_install_...` dosyasını yönetici olarak çalıştırın. Eski hizmet otomatik olarak değiştirilir.
 
 - Bazı sitelerin yavaş açılması/açılmaması sorunu:
 Bu sorunu komut dosyalarında TTL ayarı bulunan yöntemlerde yaşayabilirsiniz. Eğer belirli siteler yavaş açılıyor ya da hiç açılmıyorsa TTL ayarı içermeyen 2 ve 4 numaralı alternatif metodları kullanarak bu sorunu çözebilirsiniz. Eğer hali hazırda başka bir komut dosyası ile kurulum yaptıysanız öncelikle ``service_remove.cmd`` komut dosyasını yönetici olarak çalıştırıp ardından 2 veya 4 numaralı alternatif yöntemleri ``service_install_dnsredir_turkey_alternative2_superonline`` ya da ``service_install_dnsredir_turkey_alternative4_superonline`` isimli komut dosyalarını yönetici olarak çalıştırıp talimatları takip ederek kurmalısınız.

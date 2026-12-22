@@ -1,27 +1,8 @@
-@ECHO OFF
-PUSHD "%~dp0"
-set _arch=x86
-IF "%PROCESSOR_ARCHITECTURE%"=="AMD64" (set _arch=x86_64)
-IF DEFINED PROCESSOR_ARCHITEW6432 (set _arch=x86_64)
-
-echo DNS zorlamasini kaldiracak hizmeti yuklemek icin: (Alternatif Metod)
-echo Bu batch dosyasini yonetici olarak calistirmaniz gerekmektedir.
-echo Sag Tik - Yonetici Olarak Calistir.
-echo Eger yonetici olarak calistirdiysaniz herhangi bir tusa basin.
-echo Bu pencere kapandiktan sonra Windows ayarlarindan DNS degistirmeyi unutmayin.
-echo DNS degisikliginin ardindan bilgisayarinizi yeniden baslatin.
-pause
-sc stop "GoodbyeDPI"
-sc delete "GoodbyeDPI"
-sc create "GoodbyeDPI" binPath= "\"%CD%\%_arch%\goodbyedpi.exe\" --set-ttl 3" start= "auto"
-if errorlevel 1 (
-    echo Hizmet olusturulamadi. Eski hizmet silinmeyi bekliyor olabilir.
-    echo Acik Hizmetler pencerelerini kapatin veya Windows u yeniden baslatip tekrar deneyin.
-    POPD
-    pause
-    exit /b 1
-)
-sc description "GoodbyeDPI" "Turkiye icin DNS zorlamasini kaldirir. Alternatif Metod"
-sc start "GoodbyeDPI"
-
-POPD
+@echo off
+rem DNS adresini veya portunu degistirmek icin GDPI_ARGS satirini duzenleyin.
+setlocal EnableExtensions DisableDelayedExpansion
+set "GDPI_DESC=Turkiye icin DNS zorlamasini kaldirir. Alternatif Metod"
+set "GDPI_ARGS=--set-ttl 3"
+set "GDPI_MANUAL_DNS=1"
+call "%~dp0_service_install.cmd"
+exit /b %errorlevel%

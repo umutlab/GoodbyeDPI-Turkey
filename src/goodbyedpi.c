@@ -25,10 +25,11 @@
 // My mingw installation does not load inet_pton definition for some reason
 WINSOCK_API_LINKAGE INT WSAAPI inet_pton(INT Family, LPCSTR pStringBuf, PVOID pAddr);
 
-#define GOODBYEDPI_VERSION "v0.2.3rc3"
+#define GOODBYEDPI_VERSION "v0.2.3rc3-turkey-win.4"
 
-// Exit with failure after waiting 20 seconds (gives user time to read error messages)
-#define die() do { sleep(20); exit(EXIT_FAILURE); } while (0)
+// Exit with failure after waiting 20 seconds (gives user time to read error messages).
+// A service has no visible window, so it fails at once and Windows can restart it.
+#define die() do { if (!running_from_service) sleep(20); exit(EXIT_FAILURE); } while (0)
 
 #define MAX_FILTERS 4    // Maximum number of WinDivert filters that can be used simultaneously
 
@@ -529,6 +530,15 @@ static inline void change_window_size(const PWINDIVERT_TCPHDR ppTcpHdr, unsigned
     }
 }
 
+/* With Window Size fragmentation=2 only the first 2 bytes arrive, so accept a
+ * 2-byte packet too. Longer packets must also match the TLS version byte. */
+static int is_tls_handshake(const char *pktdata, unsigned int pktlen) {
+    if (pktlen == 2)
+        return memcmp(pktdata, "\x16\x03", 2) == 0;
+    return pktlen >= 3 && (memcmp(pktdata, "\x16\x03\x01", 3) == 0 ||
+                           memcmp(pktdata, "\x16\x03\x03", 3) == 0);
+}
+
 /* HTTP method end without trailing space */
 static PVOID find_http_method_end(const char *pkt, unsigned int http_frag, int *is_fragmented) {
     unsigned int i;
@@ -632,6 +642,7 @@ int main(int argc, char *argv[]) {
         ipv6_tcp, ipv6_tcp_data, ipv6_udp_data
     } packet_type;
     bool debug_exit = false;
+    int exit_code = EXIT_SUCCESS;
     int i, should_reinject, should_recalc_checksum = 0;
     int sni_ok = 0;
     int opt;
@@ -817,6 +828,7 @@ int main(int argc, char *argv[]) {
                 SET_HTTP_FRAGMENT_SIZE_OPTION(atousi(optarg, "Fragment size should be in range [0 - 0xFFFF]\n"));
                 break;
             case 'k':
+                do_fragment_http = 1;
                 do_fragment_http_persistent = 1;
                 do_native_frag = 1;
                 SET_HTTP_FRAGMENT_SIZE_OPTION(atousi(optarg, "Fragment size should be in range [0 - 0xFFFF]\n"));
@@ -1241,7 +1253,8 @@ int main(int argc, char *argv[]) {
     printf("Filter activated, GoodbyeDPI is now running!\n");
     signal(SIGINT, sigint_handler);
 
-    while (1) {
+    /* A stop request may arrive before the filters are open. */
+    while (!exiting) {
         if (WinDivertRecv(w_filter, packet, sizeof(packet), &packetLen, &addr)) {
             debug("Got %s packet, len=%d!\n", addr.Outbound ? "outbound" : "inbound",
                    packetLen);
@@ -1323,15 +1336,12 @@ int main(int argc, char *argv[]) {
                         ((do_fragment_https ? packet_dataLen == https_fragment_size : 0) ||
                          packet_dataLen > 16) &&
                          ppTcpHdr->DstPort != htons(80) &&
-                         (do_fake_packet || do_native_frag)
+                         (do_fake_packet || do_native_frag) &&
+                         /* Part of the condition: otherwise HTTP on other
+                          * ports ended up here and -w had no effect. */
+                         is_tls_handshake(packet_data, packet_dataLen)
                         )
                 {
-                    /**
-                     * In case of Window Size fragmentation=2, we'll receive only 2 byte packet.
-                     * But if the packet is more than 2 bytes, check ClientHello byte.
-                    */
-                    if ((packet_dataLen == 2 && memcmp(packet_data, "\x16\x03", 2) == 0) ||
-                        (packet_dataLen >= 3 && ( memcmp(packet_data, "\x16\x03\x01", 3) == 0 || memcmp(packet_data, "\x16\x03\x03", 3) == 0 )))
                     {
                         if (do_blacklist || do_fragment_by_sni) {
                             sni_ok = extract_sni(packet_data, packet_dataLen,
@@ -1642,9 +1652,10 @@ int main(int argc, char *argv[]) {
                 continue;
             }
             printf("Error receiving packet: %lu\n", recv_error);
+            exit_code = EXIT_FAILURE; /* lets Windows restart the service */
             break;
         }
     }
     deinit_all();
-    return 0;
+    return exit_code;
 }

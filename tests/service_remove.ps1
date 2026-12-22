@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $source = Get-Content "$PSScriptRoot/../windows/service_remove.cmd" -Raw
-$sc = '"%SystemRoot%\System32\sc.exe"'
+$sc = '%SC%'
 $file = Join-Path ([IO.Path]::GetTempPath()) "remove-$([guid]::NewGuid()).cmd"
 
 try {
@@ -19,7 +19,11 @@ try {
         # Replace both system calls before executing the temporary copy.
         $script = $source.Replace("$sc stop GoodbyeDPI", "echo STOP& call :mock $stop")
         $script = $script.Replace("$sc delete GoodbyeDPI", "echo DELETE& call :mock $delete")
-        if ($script -match 'sc\.exe|WinDivert' -or $script -notmatch 'call :mock') {
+        $script = $script.Replace("$sc query GoodbyeDPI", 'call :mock 1060')
+        $script = $script.Replace('set SC="%SystemRoot%\System32\sc.exe"', 'set SC=')
+        # Never delete a real installation while testing.
+        $script = $script.Replace('GoodbyeDPI-Turkey"', 'GoodbyeDPI-Turkey-test-missing"')
+        if ($script -match 'sc\.exe|%SC%|(stop|delete) "?WinDivert' -or $script -notmatch 'call :mock') {
             throw 'Unexpected service command'
         }
         $script = $script.Replace('pause', 'rem pause') + "`r`n:mock`r`nexit /b %1`r`n"

@@ -3,7 +3,7 @@
  *
  * This is a simple connection tracker for DNS UDP data.
  * It's not a proper one. The caveats as follows:
- *    * Uses only source IP address and port as a hash key;
+ *    * Uses source IP address, port and DNS transaction ID as a hash key;
  *    * Records live for DNS_CLEANUP_INTERVAL_SEC, not just one reply;
  *    * Does not properly parse DNS request and response, only checks some bytes;
  *
@@ -17,8 +17,10 @@
 #include "dnsredir.h"
 #include "utils/uthash.h"
 
-// Key format: '4'/'6' (IPv4/IPv6) + srcip[16] + srcport[2]
-#define UDP_CONNRECORD_KEY_LEN 19
+// Key format: '4'/'6' (IPv4/IPv6) + srcip[16] + srcport[2] + DNS transaction ID[2]
+// The ID keeps queries sent from one socket to different servers apart.
+#define UDP_CONNRECORD_KEY_LEN 21
+#define UDP_CONNRECORD_TXID_OFFSET 19
 
 // Clean up old DNS connection records every 30 seconds
 #define DNS_CLEANUP_INTERVAL_SEC 30
@@ -103,12 +105,14 @@ inline static void fill_data_from_key(uint8_t *is_ipv6, uint32_t srcip[4], uint1
  * Construct a connection tracking key from connection parameters
  */
 inline static void construct_key(const uint32_t srcip[4], const uint16_t srcport,
+                                 const char *packet_data,
                                  char *key, const uint8_t is_ipv6)
 {
     debug("Construct key enter\n");
     if (key) {
         debug("Constructing key\n");
         fill_key_data(key, is_ipv6, srcip, srcport);
+        memcpy(key + UDP_CONNRECORD_TXID_OFFSET, packet_data, 2);
     }
     debug("Construct key end\n");
 }
@@ -158,6 +162,7 @@ static int check_get_udp_conntrack_key(const char *key, udp_connrecord_t **connr
  */
 static int add_udp_conntrack(const uint32_t srcip[4], const uint16_t srcport,
                              const uint32_t dstip[4], const uint16_t dstport,
+                             const char *packet_data,
                              const uint8_t is_ipv6
                             )
 {
@@ -168,7 +173,7 @@ static int add_udp_conntrack(const uint32_t srcip[4], const uint16_t srcport,
     udp_connrecord_t *existing = NULL;
     if (!tmp_connrecord)
         return FALSE;
-    construct_key(srcip, srcport, tmp_connrecord->key, is_ipv6);
+    construct_key(srcip, srcport, packet_data, tmp_connrecord->key, is_ipv6);
 
     /* Resolvers often send several queries (A and AAAA) from one socket
      * before the first reply. Refresh the record instead of failing, which
@@ -262,7 +267,7 @@ int dns_handle_outgoing(const uint32_t srcip[4], const uint16_t srcport,
     if (dns_is_dns_packet(packet_data, packet_dataLen, 1)) {
         /* Looks like DNS request */
         debug("trying to add srcport = %hu, dstport = %hu\n", ntohs(srcport), ntohs(dstport));
-        return add_udp_conntrack(srcip, srcport, dstip, dstport, is_ipv6);
+        return add_udp_conntrack(srcip, srcport, dstip, dstport, packet_data, is_ipv6);
     }
     debug("____dns_handle_outgoing FALSE: srcport = %hu, dstport = %hu\n", ntohs(srcport), ntohs(dstport));
     return FALSE;
@@ -286,7 +291,7 @@ int dns_handle_incoming(const uint32_t srcip[4], const uint16_t srcport,
 
     if (dns_is_dns_packet(packet_data, packet_dataLen, 0)) {
         /* Looks like DNS response */
-        construct_key(srcip, srcport, key, is_ipv6);
+        construct_key(srcip, srcport, packet_data, key, is_ipv6);
         if (check_get_udp_conntrack_key(key, &tmp_connrecord) && tmp_connrecord) {
             /* Connection exists in conntrack, moving on.
              * The record stays until dns_cleanup() expires it, so replies
